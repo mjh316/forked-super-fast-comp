@@ -1859,7 +1859,7 @@ Type* Parser::enum_spec(StructDef* owner) {
         d.anon = true, d.scoped = scoped, d.fixed = scoped || fixed;
         if (anon_key) anon_enum_defs_.try_emplace(anon_key, enum_ty);
     }
-    if (name && enum_ty->is_enum) declared_again(name, EntryKind::Type, cur_ns_, enum_at + 1);
+    if (name && !owner && enum_ty->is_enum) declared_again(name, EntryKind::Type, cur_ns_, enum_at + 1);
     if (same_as_prev) {
         skip_class_body();
         if (!scoped)
