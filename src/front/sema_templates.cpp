@@ -8879,7 +8879,7 @@ bool Parser::attach_out_of_line(Func* f) {
             && (f->is_ctor || f->is_static || dtor || def_obj)
             && same_requires_tokens(f->req_pos, def_req, td, m);
         ok = ok && same_visible_params(f, fty);
-        if (ok) attach_lazy_body(f, params, b, is_inline);
+        if (ok) f->pack_syms = packs_of(fty), attach_lazy_body(f, params, b, is_inline);
         pop_scope();
         restore(s);
         if (ok) return true;
@@ -8950,7 +8950,7 @@ bool Parser::attach_nested_out_of_line(Func* f, Type* inst, const Vec<u32>& path
             && same_requires_tokens(f->req_pos, def_req, mt, m);
         ok = ok && same_visible_params(f, fty);
         pop_scope();
-        if (ok) attach_lazy_body(f, params, b, is_inline);
+        if (ok) f->pack_syms = packs_of(fty), attach_lazy_body(f, params, b, is_inline);
         pop_scope();
         restore(s);
         if (ok) return true;
