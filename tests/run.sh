@@ -7,6 +7,7 @@
 # tests/issues/* are named after the issue in rysana-os/ftlc that they cover, and must compile and exit 0 too. A line
 # "// std: <std>" there sets -std, and "// with: <args>" adds arguments, with paths from tests/issues.
 set -u
+shopt -s nullglob
 cd "$(dirname "$0")" || exit 2
 [ $# -eq 1 ] || { echo "usage: tests/run.sh <ftlc>|--check" >&2; exit 2; }
 check=0 cc=$1
