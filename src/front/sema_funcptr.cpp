@@ -633,14 +633,23 @@ Type* Parser::member_fn_type(Func* f, Type* cls) {
     return mt;
 }
 
+// The static member function of type fty among the overloads that e = &C::f names.
+Func* Parser::static_overload_for(const Expr* e, Type* fty) {
+    auto it = mfp_overloads_.find(e);
+    if (it == mfp_overloads_.end()) return nullptr;
+    for (Func* s : it->second.all)
+        if (s->is_static && !s->inst_of && (deduce_ret_now(s), same_or_drops_nx(own_fn_type(s), fty))) return s;
+    return nullptr;
+}
+
 Expr* Parser::resolve_member_fn_pointer(Expr* e, Type* to) {
     if (mfp_overloads_.empty()) return e;
     auto it = mfp_overloads_.find(e);
     if (it == mfp_overloads_.end()) return e;
     if (!to->mem_of) {
+        if (Func* s = static_overload_for(e, to->base)) return use(s), func_address(s, e->loc);
         for (Func* s : it->second.all)
-            if (s->is_static && !s->inst_of && (deduce_ret_now(s), same_type(s->ty, to->base))) return use(s), func_address(s, e->loc);
-            else if (s->static_lambda && func_has_type(s, to->base)) return closure_to_fn_ptr(s->cls, own_fn_type(s), e->loc);
+            if (s->static_lambda && func_has_type(s, to->base)) return closure_to_fn_ptr(s->cls, own_fn_type(s), e->loc);
         Type* cls = it->second.cls;
         u32 name = it->second.all.empty() ? it->second.name : it->second.all[0]->method;
         Func* best = nullptr;

@@ -1576,6 +1576,8 @@ classify:
         Type* pt = unref(q);
         if (pt->mem_of && pt->kind == TypeKind::Ptr && pt->base->kind == TypeKind::Func)
             return member_fn_overload_for(a, pt) ? seq(ConvSeq::Standard, ConvSeq::Exact, Pointer) : bad;
+        if (pt->kind == TypeKind::Ptr && pt->base->kind == TypeKind::Func && static_overload_for(a, pt->base))
+            return seq(ConvSeq::Standard, ConvSeq::Exact, Pointer);
     }
     if (Type* fp = q->kind == TypeKind::Ref && ((q->pcv & Type::cv_const) || q->rref) ? q->base : q;
         cxx() && fp->kind == TypeKind::Ptr && fp->base->kind == TypeKind::Func && !fp->mem_of && is_captureless(at)) {
