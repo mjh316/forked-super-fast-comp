@@ -359,7 +359,7 @@ struct Entry {
     u32 ns = 0;
     u32 seq = 0;
 
-    static constexpr i64 c_const_typedef = 2;
+    static constexpr i64 c_const_typedef = 2, c_enum_typedef = 3;   // (1: the tag of a defined C enum)
     Entry() = default;
     Entry(EntryKind k, u32 d, void* ptr, i64 v, bool in_rt = false, u32 n = 0, bool mem = false, bool std = false)
         : kind(k), rt(in_rt), member(mem), in_std(std), depth(d), p(ptr), value(v), ns(n) {}
@@ -5321,6 +5321,19 @@ class Parser {
     const auto* enum_scope(const Type* t) const { auto d = enum_def(t); return d && d->defined ? &d->scope : nullptr; }
     const Vec<Pair<u32, i64>>* using_enum_scope(Type*& et);
     bool enum_is(const Type* t, bool EnumDef::* flag) const { auto d = enum_def(t); return d && d->*flag; }
+    // C keeps enum tags apart from typedef names; here both are entries, so a tag is told by its value or type.
+    bool typedef_enum(const Type* t) const { return enum_is(t, &EnumDef::c) || enum_is(t, &EnumDef::c_fwd); }
+    i64 c_typedef_value(const Type* t) const { return !cxx() && typedef_enum(t) ? Entry::c_enum_typedef : 0; }
+    bool c_tag_entry(const Entry& e) const {
+        return !cxx() && e.kind == EntryKind::Type && !e.rt
+            && (e.value == 1 || (e.value == 0 && typedef_enum(static_cast<const Type*>(e.p))));
+    }
+    const Entry* past_c_tag(u32 sym, const Entry* tag) const;
+    Entry* c_enum_tag(u32 name) {
+        for (usize i = name < table_.size() ? table_[name].size() : 0; i-- > 0;)
+            if (c_tag_entry(table_[name][i])) return &table_[name][i];
+        return nullptr;
+    }
     bool c_enum(const Type* t) const { return !cxx() && enum_is(t, &EnumDef::c); }
     bool scoped_enum(const Type* t) const { return t->is_enum && enum_is(t, &EnumDef::scoped); }
     NameSlots no_slots_;
