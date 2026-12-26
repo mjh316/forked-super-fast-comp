@@ -1,0 +1,3 @@
+template <class T> struct Box { T v = 7; long a[8] = {}; Box() {} Box(const Box& o) : v(o.v) {} ~Box() {} };
+void take(Box<int> b, int* o) { *o = b.v + (int)sizeof b; } Box<char> make() { Box<char> r; r.v = 3; return r; } extern Box<short> es; Box<short> es; Box<long>& rr(Box<long>& x) { return x; } static Box<unsigned> arr[2], *q = arr;
+struct H { Box<float>* p; Box<float> m; }; int main() { int o = 0; Box<int> *n, i; n = &i; take(*n, &o); Box<long> l, *lp = &l, l2; H h; for (Box<double> *dp = nullptr, d; !dp; dp = &d) if (d.v != 7) return 9; return o != 7 + 72 || make().v != 3 || es.v != 7 || rr(*lp).v != 7 || l2.v != 7 || q[1].v != 7 || h.m.v != 7 || sizeof h != 80; }

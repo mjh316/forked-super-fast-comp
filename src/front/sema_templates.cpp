@@ -4858,6 +4858,8 @@ Type* Parser::instantiate_class(TemplateDef* td, Vec<TArg> args) {
     if (td->runtime && (!lazy_insts_.empty() || !nested_pending_.empty()) && !lazy_args.contains(td->name)
         && !lib_instance_waits(td, args))
         for (const TArg& a : args) {
+            static const u32 base_of = interner().intern("is_base_of"), base_of_v = interner().intern("is_base_of_v");
+            if (&a == &args[0] && (td->name == base_of || td->name == base_of_v)) continue;   // (it need not be complete)
             const Type* t = a.ty && (a.ty->kind == TypeKind::Ref || a.ty->kind == TypeKind::Ptr) ? a.ty->base : a.ty;
             complete_lazy(t);
         }
@@ -9954,7 +9956,7 @@ Expr* Parser::type_trait(StringView name, SrcLoc loc, bool known_only) {
         bool sv_lazy = exchange(decl_types_lazy_, decl_types_lazy_ || !in_runtime());
         Type* x = type_name();
         decl_types_lazy_ = sv_lazy, in_type_arg_ = sv_targ;
-        if (Type* y = x && x->kind == TypeKind::Ref ? x->base : x; y && base != "is_same") {
+        if (Type* y = x && x->kind == TypeKind::Ref ? x->base : x; y && base != "is_same" && !(base == "is_base_of" && ts.empty())) {
             complete_lazy(y->kind == TypeKind::Array ? y->elem() : y);
             if (y->mem_of) complete_lazy(y->mem_of);
         }
@@ -10055,7 +10057,9 @@ bool Parser::trait_value(StringView base, const Vec<Type*>& ts) {
     else if (base == "is_rvalue_reference") r = t->kind == TypeKind::Ref && t->rref;
     else if (base == "is_array") r = t->kind == TypeKind::Array && t->count != 0;
     else if (base == "is_base_of")
-        r = ts.size() == 2 && (complete_lazy(ts[1]), true)
+        r = ts.size() == 2 && ts[0]->is_struct() && ts[1]->is_struct() && ts[0]->sd == ts[1]->sd
+                ? !ts[0]->sd->is_union && !is_rt_scalar(ts[0])
+                : ts.size() == 2 && (complete_lazy(ts[1]), true)
             && ((ts[0]->is_struct() && ts[1]->is_struct() && !is_rt_scalar(ts[0]) && !ts[0]->sd->is_union
                  && !ts[1]->sd->is_union
                  && (ts[0]->sd == ts[1]->sd || is_base_of(ts[0], ts[1], nullptr)
@@ -10219,7 +10223,11 @@ Expr* Parser::gnu_type_trait(StringView name, SrcLoc loc) {
     expect(Tok::LParen);
     Vec<Type*> ts;
     if (!is(Tok::RParen)) do {
+            bool as_is = base == "is_same" || (base == "is_base_of" && ts.empty());
+            bool sv_targ = exchange(in_type_arg_, in_type_arg_ || as_is);
+            bool sv_lazy = exchange(decl_types_lazy_, decl_types_lazy_ || (as_is && !in_runtime()));
             Type* x = type_name();
+            decl_types_lazy_ = sv_lazy, in_type_arg_ = sv_targ;
             accept(Tok::Ellipsis);
             if (is_arg_pack(x))
                 for (Type* e : x->params) ts.push_back(e);

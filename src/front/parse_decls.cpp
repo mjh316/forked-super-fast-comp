@@ -533,7 +533,11 @@ DeclSpec Parser::decl_spec() {
         return true;
     };
     DeclSpec ds;
-    if (!lone_type_name(ds)) ds = decl_spec_impl();
+    {
+        // (A class only named, as in C<T>* p, need not be instantiated: complete_grown below does it where it must be.)
+        Override lazy(decl_types_lazy_, decl_types_lazy_ || (cxx() && !in_runtime() && !in_type_arg_));
+        if (!lone_type_name(ds)) ds = decl_spec_impl();
+    }
     ds.from = u32(start);
     if (ds.ty && ds.ty->is_struct() && ds.ty->sd->deprecated) [[unlikely]]
         warn_deprecated_use(ds.ty, start);

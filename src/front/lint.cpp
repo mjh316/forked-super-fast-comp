@@ -464,6 +464,8 @@ Func* Parser::cleanup_marker() {
 Type* Parser::declarator(DeclSpec& ds, u32* name, Vec<Var*>* params, bool direct_init) {
     if (ds.memptr_cleared) ds.is_const = ds.memptr_const, ds.const_kw = ds.memptr_const_kw, ds.memptr_cleared = false;
     memptr_cv_taken_ = false;
+    if (cxx() && pos_ && toks_[pos_ - 1].kind == Tok::Comma && !is(Tok::Star) && !is(Tok::Amp) && !is(Tok::AmpAmp))
+        complete_grown(ds.ty);   // (C<T> *p, c; the first declarator did not need it)
     spec_const_ = ds.is_const;
     spec_const_kw_ = ds.const_kw;
     spec_cv_ = ds.cv;
