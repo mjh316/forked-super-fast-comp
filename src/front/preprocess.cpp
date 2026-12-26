@@ -732,6 +732,14 @@ static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm) {
            "htole32(x) ((unsigned int)(x))\nle32toh(x) ((unsigned int)(x))\nhtobe64(x) __builtin_bswap64(x)\n"
            "be64toh(x) __builtin_bswap64(x)\nhtole64(x) ((unsigned long)(x))\nle64toh(x) ((unsigned long)(x))\n");
     if (included("link.h")) fn("ElfW(t) Elf64_##t\n");
+    if (included("elf.h") || included("link.h"))
+        fn("ELF32_ST_BIND(i) (((unsigned char)(i)) >> 4)\nELF32_ST_TYPE(i) ((i) & 0xf)\n"
+           "ELF32_ST_INFO(b, t) (((b) << 4) + ((t) & 0xf))\nELF32_ST_VISIBILITY(o) ((o) & 3)\n"
+           "ELF64_ST_BIND(i) (((unsigned char)(i)) >> 4)\nELF64_ST_TYPE(i) ((i) & 0xf)\n"
+           "ELF64_ST_INFO(b, t) (((b) << 4) + ((t) & 0xf))\nELF64_ST_VISIBILITY(o) ((o) & 3)\n"
+           "ELF32_R_SYM(i) ((i) >> 8)\nELF32_R_TYPE(i) ((i) & 0xff)\nELF32_R_INFO(s, t) (((s) << 8) + ((t) & 0xff))\n"
+           "ELF64_R_SYM(i) ((i) >> 32)\nELF64_R_TYPE(i) ((i) & 0xffffffff)\n"
+           "ELF64_R_INFO(s, t) ((((unsigned long)(s)) << 32) + (t))\n");
     if (included("unistd.h")) {
         intm("_POSIX_TIMERS", 200809);
         text("_POSIX_VERSION 200809L\n_POSIX_THREADS 200809L\n_POSIX_MONOTONIC_CLOCK 0\n_XOPEN_VERSION 700\n");
