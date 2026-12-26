@@ -1375,6 +1375,13 @@ struct Preprocessor {
         if (lex_options.cxx) define_inttypes_macros();
         for (const char* n : {"__extension__", "_Noreturn"}) macros[interner().intern(n)] = Macro{};
         if (lex_options.cxx) text_macros("__decltype decltype\n");
+        if (lex_options.cxx) {
+            // Boost learns through its own hook that the library is laid out as libstdc++ is (its Boost.Move declares
+            // names in std through these macros). __GLIBCXX__ stays undefined: code that tests it reaches into internals.
+            text_macros("BOOST_STDLIB_CONFIG \"boost/config/stdlib/libstdcpp3.hpp\"\n"
+                        "_GLIBCXX_BEGIN_NAMESPACE_VERSION \n_GLIBCXX_END_NAMESPACE_VERSION \n");
+            fn_macros("_GLIBCXX_VISIBILITY(__v) \n");
+        }
         if (lex_options.cxx) text_macros(alt_token_macros);
         text_macros("__restrict __ftl_restrict\n__restrict__ __ftl_restrict\n");
         if (!lex_options.cxx) text_macros("restrict __ftl_restrict\n");
