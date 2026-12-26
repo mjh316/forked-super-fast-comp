@@ -2980,6 +2980,8 @@ bool Parser::starts_decl() {
                   && (a2 == Tok::Assign || a2 == Tok::LBrace || a2 == Tok::Semi || a2 == Tok::Comma || a2 == Tok::Colon
                       || a2 == Tok::LBrack || a2 == Tok::LParen))
                 && !(peek(k).kind == Tok::Star && (peek(k + 1).kind == Tok::Star || peek(k + 1).kind == Tok::KwConst))
+                && !(peek(k).kind == Tok::Star && (peek(k + 1).kind == Tok::Amp || peek(k + 1).kind == Tok::AmpAmp)
+                     && a2 == Tok::Ident && (peek(k + 3).kind == Tok::Colon || peek(k + 3).kind == Tok::Assign))
                 && !(peek(k + 1).kind == Tok::LParen && (peek(k + 2).kind == Tok::Star
                     || (peek(k + 2).kind == Tok::Ident && peek(k + 3).kind == Tok::ColonColon)) && [&] {
                        usize sv = pos_, end = pos_ + k;
