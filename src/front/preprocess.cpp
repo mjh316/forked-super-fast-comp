@@ -3647,11 +3647,13 @@ struct Preprocessor {
                          s_elifdef = interner().intern("elifdef"), s_elifndef = interner().intern("elifndef");
         TokenSpan s = file_span(f);
         guards[f] = 0;
-        if (s.size() < 4 || s[0].kind != Tok::Hash || name_sym(s[1]) != s_ifndef || s[2].kind != Tok::Ident
-            || !(s[3].line_start || s[3].kind == Tok::Eof))
+        usize nulls = 0;   // ('#' alone does nothing)
+        while (nulls + 1 < s.size() && s[nulls].kind == Tok::Hash && s[nulls].line_start && s[nulls + 1].line_start) ++nulls;
+        if (s.size() < nulls + 4 || s[nulls].kind != Tok::Hash || name_sym(s[nulls + 1]) != s_ifndef
+            || s[nulls + 2].kind != Tok::Ident || !(s[nulls + 3].line_start || s[nulls + 3].kind == Tok::Eof))
             return 0;
         int depth = 0;
-        usize k = 0;
+        usize k = nulls;
         for (; k + 1 < s.size(); ++k) {
             if (s[k].kind != Tok::Hash || !s[k].line_start || s[k + 1].line_start) continue;
             u32 n = name_sym(s[k + 1]);
@@ -3660,7 +3662,8 @@ struct Preprocessor {
             else if (depth == 1 && (n == s_else || n == s_elif || n == s_elifdef || n == s_elifndef)) return 0;
         }
         for (k += 2; k < s.size() && s[k].kind != Tok::Eof && !s[k].line_start; ++k) {}
-        if (k < s.size() && s[k].kind == Tok::Eof) guards[f] = s[2].sym;
+        while (k + 1 < s.size() && s[k].kind == Tok::Hash && (s[k + 1].line_start || s[k + 1].kind == Tok::Eof)) ++k;
+        if (k < s.size() && s[k].kind == Tok::Eof) guards[f] = s[nulls + 2].sym;
         return guards[f];
     }
     void include_program_file(SrcLoc loc) {
