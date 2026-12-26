@@ -4830,7 +4830,12 @@ class Parser {
     Type* ordering_named(StringView n) {
         return ordering_type(n == "strong_ordering" ? 0 : n == "weak_ordering" ? 1 : 2);
     }
-    bool is_ordering_name(const Token& t) const;
+    bool is_ordering_name(const Token& t, int ns = qual_none) const;
+    // qual_chain gives 0 for ::std::, too: what stands before the token at `at` tells.
+    int past_global_std(int ns, usize at) const {
+        return ns == 0 && at > 2 && toks_[at - 1].kind == Tok::ColonColon && toks_[at - 2].kind == Tok::Ident
+                && toks_[at - 2].sym == S_std ? int(qual_std) : ns;
+    }
     static bool lvalue_like(const Expr* e) { return e->is_lvalue() || (e->kind == ExprKind::Comma && e->lv_comma); }
     static bool c_literal_comma(const Expr* e) {
         return e->kind == ExprKind::Comma && e->b->kind == ExprKind::Var && e->b->var->is_temp

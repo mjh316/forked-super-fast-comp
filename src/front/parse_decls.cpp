@@ -177,7 +177,7 @@ bool Parser::is_type_start(usize k) const {
                     if (usize e = concept_args_end(pos_ + qe + 1);
                         e && (peek(e - pos_).kind == Tok::KwAuto || decltype_auto_at(e - pos_)))
                         return true;
-                return names_type(lookup_in(u32(q), peek(qe).sym));
+                return names_type(lookup_in(u32(q), peek(qe).sym)) || is_ordering_name(peek(qe), past_global_std(q, pos_ + qe));
             }
         case Tok::Ident: {
             const Entry* e;
@@ -200,17 +200,19 @@ bool Parser::is_type_start(usize k) const {
                 int q = qual_chain(k, &qe);
                 if (q == -2 && ranges_name(qe, &rlen)) return is_type_start(qe);
                 if (q == -2 && peek(qe).kind == Tok::Ident) {
+                    if (is_ordering_name(peek(qe), qual_std)) return true;
                     e = lookup_q(-2, peek(qe).sym);
                     if (e) return names_type(e);
                     if (nss_.size() <= 1) return is_type_start(qe);
                     StringView n = interner().name(peek(qe).sym);
-                    return builtin_int_typedef(n) || is_ordering_name(peek(qe))
+                    return builtin_int_typedef(n) || is_ordering_name(peek(qe), qual_std)
                         || (is_function_wrapper_name(n) && peek(qe + 1).kind == Tok::Lt)
                         || (n == "function" && peek(qe + 1).kind == Tok::Ident);
                 }
                 if (q == -2) return is_type_start(qe);
                 if (q >= 0) {
-                    return peek(qe).kind == Tok::Ident && names_type(lookup_in(u32(q), peek(qe).sym));
+                    return peek(qe).kind == Tok::Ident
+                        && (names_type(lookup_in(u32(q), peek(qe).sym)) || is_ordering_name(peek(qe), q));
                 }
             }
             e = lookup(t.sym);
@@ -707,6 +709,11 @@ DeclSpec Parser::decl_spec_impl(Type* base) {
                     if (cxx() && scoped && ranges_rename()) continue;
                     if (qual_ns == -1 && !scoped) maybe_check_std_prefix();
                     e = qual_ns == -1 && looked && !scoped ? le : lookup_q(qual_ns, t.sym);
+                    if (e && !e->rt && !base && in_runtime() && is_ordering_name(t, qual_std)) [[unlikely]] {
+                        base = ordering_named(n);   // (the library means its own, whatever the program calls so)
+                        next();
+                        continue;
+                    }
                     if (cxx() && scoped && e
                         && (e->kind == EntryKind::Var || e->kind == EntryKind::Func || e->kind == EntryKind::EnumConst)) {
                         type_lookup_ = true;
@@ -719,7 +726,7 @@ DeclSpec Parser::decl_spec_impl(Type* base) {
                     base = struct_spec();
                     continue;
                 }
-                if (!base && cxx() && is_ordering_name(t)) {
+                if (!base && cxx() && is_ordering_name(t, past_global_std(qual_ns, pos_))) {
                     base = ordering_named(n);
                     next();
                     continue;
@@ -4520,6 +4527,7 @@ void Parser::using_declaration() {
     }
     pos_ += end;
     SrcLoc sym_loc = peek().loc();
+    usize sym_at = pos_;
     u32 sym = next().sym;
     if (more) {
         next();
@@ -4535,6 +4543,8 @@ void Parser::using_declaration() {
         if (ns_used_lib_at_.insert(u64(cur_ns_) << 32 | sym).second)
             unit_edit(UnitEdit::NsUsedAt, 0, nullptr, u64(cur_ns_) << 32 | sym, sym_loc);
     }
+    if (lib && !e && is_ordering_name(toks_[sym_at], qual_std))
+        return declare(sym, EntryKind::Type, ordering_named(interner().name(sym)), 0, sym_loc);
     if (lib && (!e || e->kind == EntryKind::Func)) {
         if (e) {
             if (ns_lib_funcs_.insert(u64(cur_ns_) << 32 | sym).second)
