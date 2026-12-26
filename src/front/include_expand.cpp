@@ -278,7 +278,7 @@ struct IncludeText {
                 g = String(word(dir, 6));
                 if (g.empty() || !has_next) return "";
                 if (branch) {
-                    *open_line = pos;
+                    *open_line = start;
                     g_line = i;
                     d = 1;
                     continue;
