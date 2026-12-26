@@ -405,6 +405,7 @@ bool Parser::arm_converts_to_class(Expr* x, Type* ct) {
     if (x->ty->kind == TypeKind::Void) return false;
     if (x->ty->is_class() && (x->ty->sd == ct->sd || is_base_of(ct, x->ty, nullptr))) return true;
     if (x->ty->is_class() && has_conversion_to(x, ct)) return true;
+    if (ct->sd->str_view && x->ty->is_class() && !x->ty->is_string() && !is_str_view(x->ty)) return false;
     if (is_function_wrapper(ct) || ct->sd->str_view) return true;
     Vec<Func*> ctors;
     for (Func* m : ct->sd->methods)
