@@ -684,6 +684,8 @@ class Parser {
     u32 stmt_expr_depth_ = 0;
     UnorderedMap<Func*, Function<void()>> late_lambdas_;
     UnorderedMap<Func*, Vec<Pair<u32, TArg>>> lambda_dflt_bindings_;
+    UnorderedMap<Func*, Vec<Pair<u32, Entry>>> lambda_dflt_names_;
+    void outer_local_names(Vec<Pair<u32, Entry>>& out);
     Vec<Type*> poly_classes_;
     usize poly_unit_start_ = 0;
     bool unit_member_defs_ = false;

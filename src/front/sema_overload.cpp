@@ -2630,6 +2630,7 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
     push_floor_scope();
     cur_ns_ = f->ns;
     // A member template's own parameters hide the class's members: they are bound after enter_class_scope, below.
+    bool pop_names = false;
     bool own_params = f->cls && f->tmpl_inst && f->lazy && !f->lazy->bindings.empty() && !f->cls->sd->is_closure;
     if (own_params) {}
     else if (f->lazy && !f->lazy->bindings.empty()) bind_template_params(f->lazy->bindings);
@@ -2651,6 +2652,11 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
         for (const auto& b : f->lazy->bindings)
             if (names_nothing || bound_by_class(lex, b) != 0) bind_template_param(b.first, b.second);
     }
+    if (auto it = lambda_dflt_names_.find(f); it != lambda_dflt_names_.end()) {
+        push_scope();
+        for (const auto& [sym, e] : it->second) declare(sym, e.kind, e.p, e.value, {});
+        pop_names = true;
+    }
     if (lex || !keep) cur_class_ = lex, this_var_ = nullptr;
     if (!keep) body_class_ = nullptr;
     Override sv_fr(friend_class_, keep ? friend_class_ : nullptr), sv_init(init_class_, keep ? init_class_ : nullptr);
@@ -2664,6 +2670,7 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
     Expr* e = is(Tok::LBrace) && cxx() ? initializer() : assignment();
     default_arg_fn_ = sv_daf;
     if (params_scope) pop_scope();
+    if (pop_names) pop_scope();
     if (own_params) pop_scope();
     pop_scope();
     restore(st);
