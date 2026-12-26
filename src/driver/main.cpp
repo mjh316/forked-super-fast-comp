@@ -907,6 +907,8 @@ Options parse_args(int argc, char** argv) {
         else if (a == "-P") o.linemarkers = false;
         else if (a == "-dM") o.dump_macros = true;
         else if (a == "-S") o.assembly = true;
+        else if (a == "-fno-exceptions" || a == "-fexceptions") Ftl::lex_options.no_exceptions = a[2] == 'n';
+        else if (a == "-fno-rtti" || a == "-frtti") Ftl::lex_options.no_rtti = a[2] == 'n';
         else if (a == "-fsyntax-only") o.syntax_only = true;
         else if (a.starts_with("-j") && (a.size() > 2 || i + 1 < argc)) {
             const char* n = a.size() > 2 ? a.c_str() + 2 : argv[++i];
