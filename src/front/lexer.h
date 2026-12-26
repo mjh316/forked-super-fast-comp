@@ -331,6 +331,7 @@ struct LexOptions {
     bool optimize_size = false;
     bool cxx26 = false;
     bool hardened = false;
+    bool no_exceptions = false, no_rtti = false;
     bool spellings = false;
     bool plugin_trace = false;
     const Vec<u8>* unit_langs = nullptr;
@@ -340,6 +341,7 @@ struct LexOptions {
     StringView defer_macros;
     u32 defer_line = 0;
     u8 contracts = 0;
+    bool no_char8 = false;   // u8 literals are char: before C++20, or -fno-char8_t
 };
 extern LexOptions lex_options;
 enum : u8 { ContractIgnore = 1, ContractObserve, ContractEnforce, ContractQuickEnforce };
@@ -391,6 +393,7 @@ extern bool gnu89_inline;
 extern bool fcommon;
 extern const Vec<u8>* unit_contracts;
 extern const Vec<u8>* unit_common;
+extern const Vec<u8>* unit_no_char8;
 extern Vec<Pair<String, String>> macro_prefix_map;
 extern Vec<Pair<u32, String>> unit_base_files;
 void lex(StringView src, LexResult& out, bool lazy_bodies = false,

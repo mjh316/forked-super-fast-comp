@@ -2996,7 +2996,8 @@ Expr* Parser::number_literal() {
         if (imag) return cplx_const(0, e->fval, t.suffix & SufFloat, loc);
         return udl_suffix(e, loc);
     }
-    if (t.suffix & SufChar8) return udl_suffix(int_lit(t.ival & 255, cxx() ? char8_type : uchar_type, loc), loc);
+    if (t.suffix & SufChar8) return udl_suffix(int_lit(no_char8() && plain_char_signed ? i64(i8(t.ival)) : t.ival & 255,
+                                                          !cxx() ? uchar_type : no_char8() ? char_type : char8_type, loc), loc);
     return udl_suffix(int_lit(t.ival, cxx() ? char_type : int_type, loc), loc);
 }
 
@@ -3678,7 +3679,7 @@ Expr* Parser::string_literal(const Token& t, SrcLoc loc) {
         g->cv = Var::obj_const;
         return udl_suffix(var_ref(g, loc), loc, i64(cps.size()));
     }
-    Type* elem = !(t.suffix & SufStr8) ? char_type : cxx() ? char8_type : c_stdc_version > 201710 ? uchar_type : char_type;
+    Type* elem = !(t.suffix & SufStr8) || no_char8() ? char_type : cxx() ? char8_type : c_stdc_version > 201710 ? uchar_type : char_type;
     Expr* e = mk(ExprKind::Str, array(elem, i64(lx_.strings[t.str].size()) + 1), loc);
     e->ival = t.str;
     return udl_suffix(e, loc);
