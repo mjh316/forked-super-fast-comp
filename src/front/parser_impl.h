@@ -1015,6 +1015,11 @@ class Parser {
     bool member_path_written(usize k, u32 cname, const Vec<u32>& path, u32 name);
     bool member_class_member_def(usize k, u32 cname, u32 name);
     bool static_def_for(const TemplateDef* m, Type* inst);
+    const void* replaced_class_ = nullptr;
+    // The names that ended with an earlier file: its templates still find them when a later file instantiates them.
+    UnorderedMap<u32, Vec<Entry>> ended_names_;
+    const Entry* ended_name(u32 sym, i64 ns = -1) const;
+    UnorderedMap<u32, TemplateDef*> tu_prev_templates_;
     bool names_own_params(const TemplateDef* m, usize lt, usize end) const;
     bool heads_another_spec(const TemplateDef* m, usize q, const TemplateDef* own, const TemplateDef* ct);
     bool primary_args_written(const TemplateDef* def) const;
@@ -3013,7 +3018,7 @@ class Parser {
     bool class_redefined(Type* st, SrcLoc loc);
     void skip_class_body();
     bool unit_defines_tag(u32 name);
-    bool tu_unit_defines_same(u32 name, usize pos);
+    bool tu_unit_defines_same(u32 name, usize pos, bool any = false);
     struct TuEnum {
         u32 key;
         Type* t;

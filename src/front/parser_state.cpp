@@ -667,7 +667,7 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, const NsSeen* se
             for (const Entry& x : table_[a])
                 if (x.rt && x.depth == 0) return &x;
     }
-    return unseen;
+    return unseen || seen ? unseen : ended_name(sym, ns);
 }
 
 String Parser::ns_prefix(u32 n) const {
@@ -1003,6 +1003,7 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
              && (stack.back().kind == EntryKind::Type || stack.back().kind == EntryKind::Template))
         && !(class_body_depth_ > 0 && kind == EntryKind::Type && stack.back().kind == EntryKind::EnumConst)
         && !(class_body_depth_ == 0 && stack.back().member)
+        && !(replaced_class_ && stack.back().p == replaced_class_)
         && !(view_filter_ && stack.back().kind == EntryKind::EnumConst && view_hides(stack.back().p, true)
              && in_tu_main(loc.line ? loc : peek().loc()))
         && !member_shadow && !no_conflict && !(kind == EntryKind::Var && foreign_outer_auto(stack.back()))
@@ -1052,6 +1053,16 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
     }
     if (unit_langs_) note_lib_entry(sym, stack.back());
     scopes_.back().push_back(sym);
+}
+
+const Entry* Parser::ended_name(u32 sym, i64 ns) const {
+    if (ended_names_.empty() || pos_ >= tu_start_ || in_runtime() || !cxx()) return nullptr;
+    auto it = ended_names_.find(sym);
+    if (it == ended_names_.end()) return nullptr;
+    if (ns < 0) return lookup_ns(it->second, sym, nullptr);
+    for (usize i = it->second.size(); i-- > 0;)
+        if (it->second[i].ns == u32(ns) && !type_lookup_hides(it->second[i])) return &it->second[i];
+    return nullptr;
 }
 
 const Entry* Parser::lookup(u32 sym) const {
@@ -1211,7 +1222,8 @@ const Entry* Parser::lookup_scopes(u32 sym) const {
             const Entry* e = lookup_table(sym);
             return e && e->depth >= c->depth ? e : c;
         }
-    return lookup_table(sym);
+    const Entry* e = lookup_table(sym);
+    return e || ended_names_.empty() ? e : ended_name(sym);
 }
 
 bool Parser::hidden_locally(u32 sym) const {

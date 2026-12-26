@@ -1466,7 +1466,11 @@ void Parser::end_translation_unit() {
                     *tail = nullptr;
                 }
                 if (kept) st[i].p = kept, st[i].kind = EntryKind::Func;
-                else st.erase(st.begin() + i);
+                else {
+                    if (cxx() && st[i].kind != EntryKind::Func && st[i].kind != EntryKind::Namespace)
+                        ended_names_[sym].push_back(st[i]);
+                    st.erase(st.begin() + i);
+                }
                 break;
             }
     }
