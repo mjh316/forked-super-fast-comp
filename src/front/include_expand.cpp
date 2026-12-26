@@ -212,6 +212,23 @@ struct IncludeText {
         while (k < ln.size() && (ln[k] == ' ' || ln[k] == '\t')) ++k;
         return ln.substr(k);
     }
+    // Whether ln is '#' alone, or with only comments: a directive that does nothing. (Drops leading comments from dir.)
+    static bool null_directive(StringView ln, StringView& dir) {
+        auto trim = [](StringView& s) {
+            while (!s.empty() && (s[0] == ' ' || s[0] == '\t' || s[0] == '\r')) s.remove_prefix(1);
+        };
+        trim(ln);
+        if (ln.empty() || ln[0] != '#') return false;
+        StringView d = dir;
+        for (trim(d); d.starts_with("/*"); trim(d)) {
+            usize e = d.find("*/", 2);
+            if (e == StringView::npos) return true;
+            d.remove_prefix(e + 2);
+        }
+        if (d.empty() || d.starts_with("//")) return true;
+        dir = d;
+        return false;
+    }
     static StringView word(StringView s, usize from) {
         while (from < s.size() && (s[from] == ' ' || s[from] == '\t')) ++from;
         usize e = from;
@@ -237,6 +254,7 @@ struct IncludeText {
             pos = e + 1;
             if (branch && !g.empty() && !defined && i > g_line + 32) return "";
             StringView dir = in_comment ? StringView{} : directive_of(ln);
+            bool null = !in_comment && null_directive(ln, dir);
             usize code_from = 0;
             bool started_in = in_comment;
             for (usize k = 0; k + 1 < ln.size();) {
@@ -254,6 +272,7 @@ struct IncludeText {
                     in_comment = false, k = c + 1;
                 }
             }
+            if (null) continue;
             if (started_in) ln = code_from == 0 ? StringView{} : ln.substr(code_from);
             if (dir.empty()) {
                 if (g.empty() || d == 0) {

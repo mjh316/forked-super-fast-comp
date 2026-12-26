@@ -15,6 +15,7 @@ does not support gives one error (the few noted below throw at run time instead)
   randomized. `-D_FORTIFY_SOURCE` and `-D_GLIBCXX_ASSERTIONS` have no effect. `-fhardened` turns on heap checks,
   and stack canaries on x86-64; other targets warn and go without canaries.
 - Without `-g` an executable has no symbol table and no unwind tables: `nm` and debuggers see no function names.
+  `backtrace` (`<execinfo.h>`) finds no frames and returns 0.
 - No OpenMP, no `--coverage`, no sanitizers except `-fsanitize=undefined`.
 
 ## Language
@@ -24,6 +25,9 @@ does not support gives one error (the few noted below throw at run time instead)
 - C89 forms (implicit `int`, undeclared functions) are errors with every `-std`; GCC 14 accepts them with
   `-std=gnu89`.
 - Modules: only `import std;` and `import std.compat;`.
+- A narrowing conversion of a value that is not a constant (`int n{u}` with `unsigned u`) is a warning, as in GCC; with
+  `-fstrict-std` it is an error, as in Clang.
+- `u8""` is an array of `char` before C++20 and with `-fno-char8_t`, although other `-std=c++` values compile as C++23.
 - No decimal floats, nested functions, `.intel_syntax` or `ms_abi`.
 - A function pointer holds a small number, not a code address. Assembly that calls through one, or puts one on a
   new stack as a return address (hand-written fiber switches), crashes. Call the function by name from a

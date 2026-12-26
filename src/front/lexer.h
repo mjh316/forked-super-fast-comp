@@ -332,7 +332,6 @@ struct LexOptions {
     bool cxx26 = false;
     bool hardened = false;
     bool no_exceptions = false, no_rtti = false;
-    bool no_char8 = false;   // u8 literals are char: before C++20, or -fno-char8_t
     bool spellings = false;
     bool plugin_trace = false;
     const Vec<u8>* unit_langs = nullptr;
@@ -342,6 +341,7 @@ struct LexOptions {
     StringView defer_macros;
     u32 defer_line = 0;
     u8 contracts = 0;
+    bool no_char8 = false;   // u8 literals are char: before C++20, or -fno-char8_t
 };
 extern LexOptions lex_options;
 enum : u8 { ContractIgnore = 1, ContractObserve, ContractEnforce, ContractQuickEnforce };
