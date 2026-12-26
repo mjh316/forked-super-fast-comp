@@ -133,13 +133,14 @@ inline int main(int argc, char** argv, int first, bool diff) {
                           : "'ftlc run' needs a source file: ftlc run <file> [args]...");
     String script = argv[i];
     Vec<String> units;
+    auto is_object = [](StringView f) { return f.ends_with(".o") || f.ends_with(".a"); };
     auto is_source = [](StringView f) {
         for (const char* x : {".c", ".i", ".cpp", ".cc", ".cxx", ".C", ".c++", ".s", ".S", ".sx"})
             if (f.ends_with(x)) return true;
         return false;
     };
     int k = i + 1;
-    for (struct stat st; k < argc && is_source(argv[k]) && ::stat(argv[k], &st) == 0 && S_ISREG(st.st_mode); ++k)
+    for (struct stat st; k < argc && (is_source(argv[k]) || is_object(argv[k])) && ::stat(argv[k], &st) == 0 && S_ISREG(st.st_mode); ++k)
         units.push_back(argv[k]);
     usize sources_after = units.size();
     if (k < argc && StringView(argv[k]) == "--") ++k;
