@@ -6186,8 +6186,9 @@ void Parser::top_level() {
                 Vec<Func*> stand_ins;
                 Vec<TArg> given;
                 if (!deduced_spec) given = spec_args_;
+                const Vec<TemplateDef*> tds = spec_tds_;   // (checking constraints can parse, which clears spec_tds_)
                 for (int exact = 1; exact >= 0 && !best; --exact)
-                    for (TemplateDef* td : spec_tds_) {
+                    for (TemplateDef* td : tds) {
                         if (given.size() > td->params.size()) continue;
                         Vec<Expr*> none;
                         Vec<TArg> tmp;
