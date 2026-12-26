@@ -1443,7 +1443,7 @@ struct Preprocessor {
             if (!lex_options.no_exceptions) int_macro("__cpp_exceptions", 199711, true);
             for (auto& [n, v] : cxx_feature_macros)
                 if (!(lex_options.no_rtti && StringView(n) == "__cpp_rtti")
-                    && !(lex_options.no_char8 && StringView(n) == "__cpp_char8_t"))
+                    && !(lex_options.no_char8 && (StringView(n) == "__cpp_char8_t" || StringView(n) == "__cpp_lib_char8_t")))
                     int_macro(n, v, true);
             if (lex_options.contracts) int_macro("__cpp_contracts", 202502, true);
             if (lex_options.contracts && lex_options.cxx26) {

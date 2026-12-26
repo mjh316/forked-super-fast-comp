@@ -393,6 +393,7 @@ extern bool gnu89_inline;
 extern bool fcommon;
 extern const Vec<u8>* unit_contracts;
 extern const Vec<u8>* unit_common;
+extern const Vec<u8>* unit_no_char8;
 extern Vec<Pair<String, String>> macro_prefix_map;
 extern Vec<Pair<u32, String>> unit_base_files;
 void lex(StringView src, LexResult& out, bool lazy_bodies = false,

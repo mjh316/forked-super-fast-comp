@@ -3569,6 +3569,10 @@ class Parser {
     [[gnu::noinline]] Stmt* contract_body_end(ContractBody* cb, Stmt* b);
     [[gnu::noinline]] ContractBody* post_exit_begin(Func* f);
     u8 contracts() const;
+    bool no_char8() const {
+        return cxx() && !in_runtime()
+            && (unit_no_char8 && tu_count_ < unit_no_char8->size() ? (*unit_no_char8)[tu_count_] : lex_options.no_char8);
+    }
     [[gnu::always_inline]] bool contract_token(usize k) const {
         return toks_[k].kind == Tok::Ident && (toks_[k].sym == S_pre || toks_[k].sym == S_post) && toks_[k + 1].kind == Tok::LParen;
     }
