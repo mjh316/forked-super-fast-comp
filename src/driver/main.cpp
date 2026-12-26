@@ -2884,6 +2884,10 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             });
         }
         Ftl::set_line_map(user_map);
+        Vec<String> compiled;
+        for (const Unit& u : *units)
+            if (!u.fresh) compiled.push_back(u.shown.empty() ? u.path : u.shown);
+        diag_set_compiled_files(std::move(compiled));
         parse_setup.main_lines = &main_lines;
         parse_setup.foreign_lines = &foreign_main_lines;
     } else {
