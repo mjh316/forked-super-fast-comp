@@ -1806,7 +1806,8 @@ Type* Parser::enum_spec(StructDef* owner) {
     u32 anon_key = 0;
     if (name && cxx()) {
         type_lookup_ = true;
-        Type* prior = qual ? qual : typedef_named(name);
+        const Entry* pe = qual ? nullptr : lookup_prior(name);
+        Type* prior = qual ? qual : pe && pe->kind == EntryKind::Type ? static_cast<Type*>(pe->p) : nullptr;
         type_lookup_ = false;
         if (const EnumDef* pd = prior ? enum_def(prior) : nullptr; prior && (!pd || pd->key.empty()))
             prior = nullptr;
@@ -1858,6 +1859,7 @@ Type* Parser::enum_spec(StructDef* owner) {
         d.anon = true, d.scoped = scoped, d.fixed = scoped || fixed;
         if (anon_key) anon_enum_defs_.try_emplace(anon_key, enum_ty);
     }
+    if (name && !owner && enum_ty->is_enum) declared_again(name, EntryKind::Type, cur_ns_, enum_at + 1);
     if (same_as_prev) {
         skip_class_body();
         if (!scoped)
@@ -7230,7 +7232,7 @@ void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
     }
     ty = complete_array(ty, init);
     if (cxx() && !ds.is_typedef) check_abstract(ty, name, loc);
-    const Entry* prev = own ? nullptr : lookup(name);
+    const Entry* prev = own ? nullptr : lookup_prior(name);
     if (prev && prev->rt && !in_runtime() && prev->kind == EntryKind::Var
         && !same_type(Types::unqual(static_cast<Var*>(prev->p)->ty), Types::unqual(ty)))
         prev = nullptr;
@@ -7238,6 +7240,7 @@ void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
     bool fresh = false;
     if (prev && prev->kind == EntryKind::Var && prev->depth == 0 && prev->ns == cur_ns_) {
         g = static_cast<Var*>(prev->p);
+        declared_again(name, EntryKind::Var, cur_ns_, pos_);
         unit_shared(g, loc);
         if (cxx() && tu_main_lines_ && ds.is_extern && !in_runtime() && !in_tu_main(loc)
             && any_of(tu_local_, [&](const Pair<u32, void*>& l) { return l.second == g; }))
