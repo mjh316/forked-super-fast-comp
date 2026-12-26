@@ -278,7 +278,7 @@ struct IncludeText {
                 g = String(word(dir, 6));
                 if (g.empty() || !has_next) return "";
                 if (branch) {
-                    *open_line = pos;
+                    *open_line = start;
                     g_line = i;
                     d = 1;
                     continue;
@@ -310,7 +310,10 @@ struct IncludeText {
     }
     static bool only_closing(StringView t) {
         for (StringView ln : Ftl::split(t, '\n')) {
-            if (!directive_of(ln).empty()) continue;
+            if (StringView d = directive_of(ln); !d.empty()) {
+                if (!d.starts_with("endif") && !d.starts_with("pragma once")) return false;
+                continue;
+            }
             for (usize k = 0; k < ln.size() && !(ln[k] == '/' && k + 1 < ln.size() && ln[k + 1] == '/'); ++k)
                 if (ln[k] != '}' && ln[k] != ';' && ln[k] != ' ' && ln[k] != '\t' && ln[k] != '\r') return false;
         }
