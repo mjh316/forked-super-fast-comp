@@ -2437,14 +2437,19 @@ Expr* Parser::postfix_full(Expr* e) {
                     Vec<TArg> bound = parse_template_arg_list(td, &tds);
                     bool xobj = std::ranges::all_of(tds, [](const TemplateDef* t) { return t->xobj; });
                     if (!is(Tok::LParen)) {   // a static member's specialization, named but not called
-                        Func* named = nullptr;
-                        for (TemplateDef* t : tds)
-                            if (bound.size() <= t->params.size())
-                                if (Func* f = instantiate_func(t, bound); f && f->is_static) named = named ? named : f;
+                        Expr* named = static_member_template_ref(tds, bound, loc);
                         if (!named) fatal(loc, "no static member function template '{}' matches these template arguments", nm);
-                        deduce_ret_now(named);
-                        use(named);
-                        e = has_effects(e) ? comma(cast(e, void_type), fn_ref(named, loc)) : fn_ref(named, loc);
+                        if (!overload_refs_.contains(named) && !template_refs_.contains(named->fn)) {
+                            check_func_access(e->ty, named->fn, loc);
+                            deduce_ret_now(named->fn);
+                            use(named->fn);
+                        }
+                        if (has_effects(e)) {
+                            Expr* both = comma(cast(e, void_type), named);
+                            if (auto it = overload_refs_.find(named); it != overload_refs_.end()) overload_refs_[both] = Vec<Func*>(it->second);
+                            named = both;
+                        }
+                        e = named;
                         continue;
                     }
                     e = finish_member_template_call(xobj ? e : obj, tds, bound, parse_args(), loc);
