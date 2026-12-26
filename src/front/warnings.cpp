@@ -2155,7 +2155,8 @@ void report_inline_notes(const Program& prog, Vec<IR::InlineNote> notes) {
     auto clean = [](String n) { return without_unnamed_ns(std::move(n)); };
     auto call_site = [](const Func* caller, StringView m) {
         if (usize c = m.rfind("::"); c != StringView::npos) m.remove_prefix(c + 2);
-        SrcLoc at = caller->loc, first{};
+        SrcLoc at = caller->loc, first{};   // (its definition: loc may be an earlier declaration's)
+        if (caller->def_loc.line) at = caller->def_loc;
         for (u32 l = at.line; l < at.line + 400; ++l)
             if (u32 c = diag_source_find_word(l, m); c && !(l == at.line && c <= at.col)) {
                 if (!first.line) first = {l, c};
