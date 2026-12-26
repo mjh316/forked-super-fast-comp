@@ -394,15 +394,18 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
         *q++ = *p++;
         if (nl) { *q++ = '\\'; *q++ = 'n'; }
       }
-      int range = 0;   // 1: after an element, 2: after its '-', 3: after a whole range
+      int range = 0;   // 1: after an element, 2: after its '-', 3: after a whole range, 4: after a class
       if (*p == ']') { *q++ = '\\'; *q++ = *p++; range = 1; }
       for (;; p++) {
         if (!*p) { *err = 7; free(o); return 0; }
         if (*p == ']') break;
         if (*p == '-' && range && range != 2 && p[1] && p[1] != ']') {
-          if (range == 3) { *err = 11; free(o); return 0; }
+          if (range >= 3) { *err = 11; free(o); return 0; }
           range = 2;
-        } else range = *p == '[' && p[1] == ':' ? 0 : range == 2 ? 3 : 1;
+        } else if (*p == '[' && (p[1] == ':' || p[1] == '=')) {
+          if (range == 2) { *err = 11; free(o); return 0; }
+          range = 4;
+        } else range = range == 2 ? 3 : 1;
         if (*p == '[' && (p[1] == ':' || p[1] == '.' || p[1] == '=')) {
           const char* e = p + 2;
           while (*e && !(e[0] == p[1] && e[1] == ']')) e++;
