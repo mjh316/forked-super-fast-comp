@@ -1329,10 +1329,42 @@ bool Parser::unseen_exact(const void* p) const {
     });
 }
 
+// A template sees what the unit it stands in sees; only tokens added after the program's have no unit.
+bool Parser::unplaced_inst() const {
+    return pos_ >= prog_end_ && (class_inst_depth_ || (fn_ && fn_->inst_depth));
+}
+// Whether only other units declare e. Lookup prefers any other entry, but still takes e when there is none.
+bool Parser::entry_unseen(const Entry& e) const {
+    if (!e.unit || e.unit == tu_count_ + 1 || matching_decl_ || pos_ < tu_start_ || unplaced_inst() || in_runtime()
+        || tu_count_ >= parse_setup.unit_reads->size())
+        return false;
+    return !e.read || !reads_have((*parse_setup.unit_reads)[tu_count_], e.read);
+}
+// The entry a declaration may repeat: it can be another unit's.
+const Entry* Parser::lookup_prior(u32 sym, i64 ns) {
+    Override sv(matching_decl_, true);
+    return ns >= 0 ? lookup_in(u32(ns), sym) : lookup(sym);
+}
+// After a declaration of sym in ns, the tokens before at: when it only repeated another unit's, this unit has it too.
+void Parser::declared_again(u32 sym, EntryKind kind, u32 ns, usize at) {
+    if (!view_filter_ || !cxx() || in_runtime() || depth() != 0 || class_body_depth_ != 0 || sym >= table_.size()) return;
+    const Entry* unseen = nullptr;
+    for (const Entry& e : table_[sym]) {
+        if (e.kind != kind || e.ns != ns || e.depth != 0 || e.rt || e.member || !e.unit) continue;
+        if (!entry_unseen(e)) return;
+        unseen = &e;
+    }
+    if (!unseen) return;
+    Entry again = *unseen;
+    again.unit = u32(tu_count_ + 1), again.read = read_of_line(toks_[at ? at - 1 : 0].loc().line);
+    forget_lookup(sym);
+    table_[sym].push_back(again);
+    scopes_[0].push_back(sym);
+}
 bool Parser::ns_view_hides(u64 id) const {
     if (id < ns_view_seen_.size() && ns_view_seen_[id] == tu_count_ + 1) return false;
     if (view_hides(ns_view_key(id))) return true;
-    if (pos_ >= tu_start_ && !class_inst_depth_ && !(fn_ && fn_->inst_depth)) {
+    if (pos_ >= tu_start_ && !unplaced_inst()) {
         if (id >= ns_view_seen_.size()) ns_view_seen_.resize(nss_.size());
         ns_view_seen_[id] = u32(tu_count_ + 1);
     }
@@ -1340,8 +1372,8 @@ bool Parser::ns_view_hides(u64 id) const {
 }
 bool Parser::fn_view_hides(Func* f) {
     if (f->view_exact) [[unlikely]]
-        return pos_ < tu_start_ || class_inst_depth_ || (fn_ && fn_->inst_depth) ? f->exact_older : unseen_exact(f);
-    if (pos_ < tu_start_ || class_inst_depth_ || (fn_ && fn_->inst_depth) || in_runtime()) return false;
+        return pos_ < tu_start_ || unplaced_inst() ? f->exact_older : unseen_exact(f);
+    if (pos_ < tu_start_ || unplaced_inst() || in_runtime()) return false;
     Vec<Pair<u32, u32>>& v = tu_view_decls_.find(f)->second;
     if (v.back().first == tu_count_) return false;
     if (view_hides(f)) return true;
@@ -1349,7 +1381,7 @@ bool Parser::fn_view_hides(Func* f) {
     return false;
 }
 bool Parser::view_hides(const void* p, bool enums) const {
-    if (pos_ < tu_start_ || class_inst_depth_ || (fn_ && fn_->inst_depth) || in_runtime() || !cxx()
+    if (pos_ < tu_start_ || unplaced_inst() || in_runtime() || !cxx()
         || tu_count_ >= parse_setup.unit_reads->size())
         return false;
     const auto& views = enums ? tu_view_enums_ : tu_view_decls_;
@@ -1434,7 +1466,11 @@ void Parser::end_translation_unit() {
                     *tail = nullptr;
                 }
                 if (kept) st[i].p = kept, st[i].kind = EntryKind::Func;
-                else st.erase(st.begin() + i);
+                else {
+                    if (cxx() && st[i].kind != EntryKind::Func && st[i].kind != EntryKind::Namespace)
+                        ended_names_[u64(tu_count_) << 32 | sym].push_back(st[i]);
+                    st.erase(st.begin() + i);
+                }
                 break;
             }
     }
@@ -1469,6 +1505,7 @@ void Parser::end_translation_unit() {
     tu_unit_defs_built_ = false;
     ++tu_count_;
     tu_start_ = pos_;
+    tu_starts_.push_back(pos_);
     for (usize k = 1; k < nss_.size(); ++k)
         if (nss_[k].sym == 0 && (!nss_[k].header || group_end)) {
             nss_[k].sym =

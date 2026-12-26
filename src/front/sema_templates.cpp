@@ -2021,6 +2021,12 @@ void Parser::template_decl(TemplateDef* pre) {
         specialization();
         return;
     }
+    // Where td only repeats a template: one that another unit declared is this unit's now, too.
+    struct Again {
+        Parser& p;
+        TemplateDef* td = nullptr;
+        ~Again() { if (td && td->name) p.declared_again(td->name, EntryKind::Template, td->ns, td->pos + 1); }
+    } again_guard{*this};
     if (cxx() && !pre && is(Tok::KwTemplate) && peek(1).kind == Tok::Lt && peek(2).kind != Tok::Gt) {
         TemplateDef* inner = parse_template_header();
         inner->outer = td;
@@ -2092,12 +2098,13 @@ void Parser::template_decl(TemplateDef* pre) {
             if (is(Tok::LBrace)) skip_braces();
             else next();
         }
-        const Entry* prev = lookup(td->name);
+        const Entry* prev = lookup_prior(td->name);
         bool again = prev && prev->kind == EntryKind::Template && prev->depth == depth() && prev->ns == cur_ns_
             && static_cast<TemplateDef*>(prev->p)->is_alias
             && static_cast<TemplateDef*>(prev->p)->params.size() == td->params.size();
         if (!again && !earlier_unit_template(td))
             declare(td->name, EntryKind::Template, td, 0, loc);
+        else again_guard.td = td;
         next();
         return;
     }
@@ -2322,11 +2329,12 @@ void Parser::template_decl(TemplateDef* pre) {
         if (is(Tok::LBrace)) skip_braces();
         expect(Tok::Semi);
         if (class_qual_ns_ >= 0) td->ns = u32(class_qual_ns_);
-        const Entry* e = class_qual_ns_ >= 0 ? lookup_in(td->ns, td->name) : lookup(td->name);
+        const Entry* e = lookup_prior(td->name, class_qual_ns_ >= 0 ? i64(td->ns) : -1);
         if (e && e->kind == EntryKind::Template && static_cast<TemplateDef*>(e->p)->is_class
             && static_cast<TemplateDef*>(e->p)->ns == td->ns
             && (static_cast<TemplateDef*>(e->p)->runtime == td->runtime
                 || (fwd && in_user_std_ && !static_cast<TemplateDef*>(e->p)->class_fwd))) {
+            again_guard.td = td;
             TemplateDef* old = static_cast<TemplateDef*>(e->p);
             if (!fwd && !old->class_fwd && old->pos != td->pos
                 && (old->pos >= tu_start_ || (td->runtime && tu_first_difference(old->pos, td->pos) != SIZE_MAX))) {
@@ -2336,10 +2344,29 @@ void Parser::template_decl(TemplateDef* pre) {
                 return;
             }
             if (fwd) inherit_template_defaults(old->params, td->params);
+            if (!fwd && tu_main_lines_ && depth() == 0 && class_body_depth_ == 0 && in_tu_main(loc) && old->class_fwd)
+                tu_prev_templates_[interner().intern(ns_prefix(td->ns) + String(interner().name(td->name)))] = old;
             if (!fwd) define_forward_template(old, td->params, td->pos);
             return;
         }
         td->class_fwd = fwd;
+        if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0 && !in_runtime() && !td->runtime) {
+            // The template that an earlier file spelled out itself, in the same words, is the same template.
+            u32 key = interner().intern(ns_prefix(td->ns) + String(interner().name(td->name)));
+            auto prev = tu_prev_templates_.find(key);
+            if (prev != tu_prev_templates_.end() && prev->second->pos < tu_start_
+                && std::ranges::equal(prev->second->params, td->params, [](const TParamDef& a, const TParamDef& b) {
+                       return a.is_type == b.is_type && a.is_pack == b.is_pack && a.is_template == b.is_template;
+                   })
+                && (fwd ? tu_unit_defines_same(td->name, td->ns, prev->second->pos + 2 + is_final_at(prev->second->pos + 2),
+                                               prev->second->pos)
+                        : same_template_head(prev->second->pos, td->pos)
+                              && tu_first_difference(prev->second->pos, td->pos) == SIZE_MAX)) {
+                declare(td->name, EntryKind::Template, prev->second, 0, loc);
+                return;
+            }
+            if (!fwd && in_tu_main(loc)) tu_prev_templates_[key] = td;
+        }
         declare(td->name, EntryKind::Template, td, 0, loc);
         return;
     }
@@ -2349,6 +2376,7 @@ void Parser::template_decl(TemplateDef* pre) {
         if (lx_.sections && !in_runtime() && attrs_in(td->pos, SIZE_MAX).section)
             fatal(loc, "a section attribute on a variable template is not supported by FTLC yet");
         if (!earlier_unit_template(td)) declare(td->name, EntryKind::Template, td, 0, loc);
+        else again_guard.td = td;
         return;
     }
     usize invented = pre ? 0 : append_abbreviated(td);
@@ -2757,7 +2785,8 @@ void Parser::template_decl(TemplateDef* pre) {
                 }
         }
     }
-    const Entry* e = lookup(name);
+    const Entry* e = lookup_prior(name);
+    if (toks_[k - 1].kind != Tok::ColonColon) again_guard.td = td;
     if (demand_reading_ && in_runtime() && e && !e->rt && name < table_.size())
         for (usize i = table_[name].size(); i-- > 0;)
             if (table_[name][i].rt && table_[name][i].depth == 0) {
@@ -2822,9 +2851,9 @@ bool Parser::c_header_unseen(const Func* f) const {
     return true;
 }
 
-bool Parser::earlier_unit_template(const TemplateDef* td) const {
+bool Parser::earlier_unit_template(const TemplateDef* td) {
     if (!tu_main_lines_ || depth() != 0 || class_body_depth_ != 0) return false;
-    const Entry* e = lookup(td->name);
+    const Entry* e = lookup_prior(td->name);
     if (!e || e->kind != EntryKind::Template || e->depth != 0) return false;
     const auto* old = static_cast<const TemplateDef*>(e->p);
     return old->ns == td->ns && old->is_alias == td->is_alias && old->is_var == td->is_var && old->pos < tu_start_;
@@ -11384,6 +11413,9 @@ bool Parser::declared_late(u32 sym, const Entry* e, bool probe) {
     if (at == UINT32_MAX || e->seq <= at) return false;
     for (const Entry& o : table_[sym])
         if (o.depth == 0 && (o.seq <= at || o.rt)) return false;
+    if (const Vec<Entry>* own = ended_entries(sym))
+        for (const Entry& o : *own)   // (its own file declared it before)
+            if (o.seq <= at) return false;
     return !pending(sym) && !runtime_.contains(interner().name(sym));
 }
 

@@ -606,7 +606,7 @@ u32 Parser::ns_depth(u32 n) const {
 }
 
 bool Parser::using_visible(usize at) const {
-    if (at < tu_start_ && pos_ >= tu_start_ && !using_views_.empty() && !class_inst_depth_ && !(fn_ && fn_->inst_depth)
+    if (at < tu_start_ && pos_ >= tu_start_ && !using_views_.empty() && !unplaced_inst()
         && tu_count_ < parse_setup.unit_reads->size())
         if (auto it = using_views_.find(at); it != using_views_.end() && it->second.first != tu_count_
             && !(it->second.second && reads_have((*parse_setup.unit_reads)[tu_count_], it->second.second)))
@@ -621,7 +621,7 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, const NsSeen* se
     need_decl(sym);
     if (sym >= table_.size()) return nullptr;
     const auto& st = table_[sym];
-    const Entry* unnamed = nullptr;
+    const Entry *unnamed = nullptr, *unseen = nullptr;
     for (usize i = st.size(); i-- > 0;) {
         if (st[i].depth != 0 || type_lookup_hides(st[i])) continue;
         if (view_filter_ && st[i].kind == EntryKind::Type && !st[i].rt && view_hides(st[i].p)) [[unlikely]]
@@ -634,6 +634,10 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, const NsSeen* se
         bool via_unnamed = false;
         while (n != ns && n && nss_[n].inl) via_unnamed |= nss_[n].sym == 0, n = nss_[n].parent;
         if (n != ns) continue;
+        if (st[i].unit && st.size() > 1 && entry_unseen(st[i])) [[unlikely]] {
+            if (!unseen) unseen = &st[i];
+            continue;
+        }
         if (!via_unnamed) return &st[i];
         if (!unnamed) unnamed = &st[i];
     }
@@ -646,7 +650,10 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, const NsSeen* se
                 bool cycle = false;
                 for (const NsSeen* p = &here; p && !cycle; p = p->up) cycle = p->ns == nss_[ns].usings[i];
                 if (cycle) continue;
-                if (const Entry* e = lookup_in(nss_[ns].usings[i], sym, true, &here)) return e;
+                if (const Entry* e = lookup_in(nss_[ns].usings[i], sym, true, &here)) {
+                    if (!e->unit || st.size() < 2 || !entry_unseen(*e)) return e;
+                    if (!unseen) unseen = e;   // (a later directive can lead to one that this unit has)
+                }
             }
     if (via_using && ns && nss_[ns].using_std_pos
         && (nss_[ns].using_std_pos == SIZE_MAX || using_visible(nss_[ns].using_std_pos)))
@@ -663,7 +670,7 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, const NsSeen* se
             for (const Entry& x : table_[a])
                 if (x.rt && x.depth == 0) return &x;
     }
-    return nullptr;
+    return unseen || seen ? unseen : ended_name(sym, ns);
 }
 
 String Parser::ns_prefix(u32 n) const {
@@ -693,6 +700,8 @@ void Parser::ns_prefix_to(u32 n, String& s) const {
 const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const Entry* skip) const {
     const Entry* best = nullptr;
     int best_rank = 1 << 30;
+    bool left_out = false, take_unseen = st.size() < 2;
+again:
     for (usize i = st.size(); i-- > 0;) {
         const Entry& x = st[i];
         if (x.depth != 0 && local) *local = true;
@@ -704,6 +713,10 @@ const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const
         if (view_filter_ && x.kind == EntryKind::Type && !x.rt && view_hides(x.p)) [[unlikely]]
             continue;
         if (&x == skip) continue;
+        if (x.unit && !take_unseen && entry_unseen(x)) [[unlikely]] {
+            left_out = true;
+            continue;
+        }
         int r = x.rt && !ns_effective(x.ns) ? lib_rank(sym) : ns_rank(x.ns);
         if (!x.rt && in_runtime() && r >= 0) r += 1 << 20;
         bool over_member = best && best->member && !x.member && !x.rt;
@@ -715,6 +728,10 @@ const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const
             best = &x;
             best_rank = r;
         }
+    }
+    if (!best && left_out) {
+        take_unseen = true, left_out = false;
+        goto again;
     }
     if (view_filter_ && !skip && sym < ns_dup_syms_.size() && ns_dup_syms_[sym] && best && best->kind == EntryKind::Namespace
         && !best->rt && ns_view_hides(u64(best->value)))
@@ -989,6 +1006,7 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
              && (stack.back().kind == EntryKind::Type || stack.back().kind == EntryKind::Template))
         && !(class_body_depth_ > 0 && kind == EntryKind::Type && stack.back().kind == EntryKind::EnumConst)
         && !(class_body_depth_ == 0 && stack.back().member)
+        && !(replaced_class_ && stack.back().p == replaced_class_)
         && !(view_filter_ && stack.back().kind == EntryKind::EnumConst && view_hides(stack.back().p, true)
              && in_tu_main(loc.line ? loc : peek().loc()))
         && !member_shadow && !no_conflict && !(kind == EntryKind::Var && foreign_outer_auto(stack.back()))
@@ -1029,8 +1047,32 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
                  in_user_std_}
     );
     if (depth() == 0 && pos_ >= first_pass_end_ && !demand_reading_) stack.back().seq = ++decl_seq_;
+    if (view_filter_ && depth() == 0 && class_body_depth_ == 0 && cxx() && !in_runtime() && kind != EntryKind::Func
+        && kind != EntryKind::Namespace) {
+        // (The next token can already be in the file that includes this one: go by the declaration's own.)
+        usize at = kind == EntryKind::Template ? static_cast<TemplateDef*>(p)->pos : pos_ ? pos_ - 1 : 0;
+        u32 line = kind != EntryKind::Template && loc.line ? loc.line : toks_[at].loc().line;
+        stack.back().unit = u32(tu_count_ + 1), stack.back().read = read_of_line(line);
+    }
     if (unit_langs_) note_lib_entry(sym, stack.back());
     scopes_.back().push_back(sym);
+}
+
+// The entries for sym that ended with the unit this token stands in.
+const Vec<Entry>* Parser::ended_entries(u32 sym) const {
+    if (ended_names_.empty() || pos_ >= tu_start_ || in_runtime() || !cxx()) return nullptr;
+    u64 unit = u64(std::ranges::upper_bound(tu_starts_, pos_) - tu_starts_.begin());
+    auto it = ended_names_.find(unit << 32 | sym);
+    return it == ended_names_.end() ? nullptr : &it->second;
+}
+
+const Entry* Parser::ended_name(u32 sym, i64 ns) const {
+    const Vec<Entry>* own = ended_entries(sym);
+    if (!own) return nullptr;
+    if (ns < 0) return lookup_ns(*own, sym, nullptr);
+    for (usize i = own->size(); i-- > 0;)
+        if ((*own)[i].ns == u32(ns) && !type_lookup_hides((*own)[i])) return &(*own)[i];
+    return nullptr;
 }
 
 const Entry* Parser::lookup(u32 sym) const {
@@ -1190,7 +1232,8 @@ const Entry* Parser::lookup_scopes(u32 sym) const {
             const Entry* e = lookup_table(sym);
             return e && e->depth >= c->depth ? e : c;
         }
-    return lookup_table(sym);
+    const Entry* e = lookup_table(sym);
+    return e || ended_names_.empty() ? e : ended_name(sym);
 }
 
 bool Parser::hidden_locally(u32 sym) const {
