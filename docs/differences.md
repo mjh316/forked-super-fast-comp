@@ -21,6 +21,7 @@ does not support gives one error (the few noted below throw at run time instead)
 
 - C is C23 with GNU extensions (`gnu23`) by default. C++ is C++23 (`__cplusplus` is `202302`); `-std=c++26`
   (`202400`) adds contracts (experimental).
+- `u8""` is an array of `char` before C++20 and with `-fno-char8_t`, although other `-std=c++` values compile as C++23.
 - C89 forms (implicit `int`, undeclared functions) are errors with every `-std`; GCC 14 accepts them with
   `-std=gnu89`.
 - Modules: only `import std;` and `import std.compat;`.

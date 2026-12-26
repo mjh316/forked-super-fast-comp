@@ -859,6 +859,7 @@ Options parse_args(int argc, char** argv) {
     bool level_given = false;
     bool ssp_given = false;
     i64 cxx_year = 0;
+    int char8 = -1;
     for (int i = 1; i < argc; ++i) {
         String a = argv[i];
         bool gnu = a.starts_with("-fdiagnostics-color=");
@@ -905,6 +906,7 @@ Options parse_args(int argc, char** argv) {
         else if (a == "-c") o.compile_only = true;
         else if (a == "-E") o.preprocess = true;
         else if (a == "-P") o.linemarkers = false;
+        else if (a == "-fchar8_t" || a == "-fno-char8_t") char8 = a == "-fchar8_t";
         else if (a == "-dM") o.dump_macros = true;
         else if (a == "-S") o.assembly = true;
         else if (a == "-fno-exceptions" || a == "-fexceptions") Ftl::lex_options.no_exceptions = a[2] == 'n';
@@ -1284,7 +1286,9 @@ Options parse_args(int argc, char** argv) {
     if (cxx_year) {
         if (Ftl::sanitize.checks) Ftl::sanitize.cxx20_shift = cxx_year >= 2020;
         Ftl::diag_set_cxx_std(cxx_year), o.cxx26 = cxx_year >= 2026;
+        if (char8 < 0) char8 = cxx_year >= 2020;
     }
+    Ftl::lex_options.no_char8 = char8 == 0;
     if (o.contracts_on == Options::Tri::Off || (o.contracts_on == Options::Tri::Default && !o.cxx26)) o.contracts = 0;
     for (usize k = 0; k < o.inputs.size(); ++k)
         if (const char* in = o.inputs[k]; in[0] == '-' && !in[1] && o.input_langs[k] == Options::Lang::ByExtension) {

@@ -1142,7 +1142,8 @@ struct Preprocessor {
             auto t = std::static_pointer_cast<MacroTable>(std::move(l.predefined_macros));
             l.predefined_macros = nullptr;
             if (t->predefined == 1 + (lex_options.cxx ? 1 : 0) + (lex_options.strict_std ? 2 : 0)
-                && !lex_options.cxx26 && !lex_options.contracts && !lex_options.no_exceptions && !lex_options.no_rtti) {
+                && !lex_options.cxx26 && !lex_options.contracts && !lex_options.no_exceptions && !lex_options.no_rtti
+                && !lex_options.no_char8) {
                 usize n = l.strings.size();
                 l.strings.reserve(n + (t->str_to - t->str_from));
                 for (u32 k = t->str_from; k < t->str_to; ++k) l.strings.push_back(l.strings[k]);
@@ -1441,7 +1442,9 @@ struct Preprocessor {
             int_macro("__cpp_lib_ranges", 201911, true);
             if (!lex_options.no_exceptions) int_macro("__cpp_exceptions", 199711, true);
             for (auto& [n, v] : cxx_feature_macros)
-                if (!(lex_options.no_rtti && StringView(n) == "__cpp_rtti")) int_macro(n, v, true);
+                if (!(lex_options.no_rtti && StringView(n) == "__cpp_rtti")
+                    && !(lex_options.no_char8 && StringView(n) == "__cpp_char8_t"))
+                    int_macro(n, v, true);
             if (lex_options.contracts) int_macro("__cpp_contracts", 202502, true);
             if (lex_options.contracts && lex_options.cxx26) {
                 int_macro("__cpp_lib_contracts", 202502, true);

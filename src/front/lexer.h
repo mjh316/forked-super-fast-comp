@@ -341,6 +341,7 @@ struct LexOptions {
     StringView defer_macros;
     u32 defer_line = 0;
     u8 contracts = 0;
+    bool no_char8 = false;   // u8 literals are char: before C++20, or -fno-char8_t
 };
 extern LexOptions lex_options;
 enum : u8 { ContractIgnore = 1, ContractObserve, ContractEnforce, ContractQuickEnforce };
