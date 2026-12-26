@@ -569,8 +569,9 @@ DeclSpec Parser::decl_spec_impl(Type* base) {
     int qual_ns = -1;
     auto skip_qualifier = [&] {
         usize qe;
-        int q = qual_chain(0, &qe);
-        if (q == -1) return false;
+        // (After lib:: the next name is lib's, not one that lookup finds from here.)
+        int q = qual_ns >= 0 ? qual_chain(0, &qe, qual_ns) : qual_chain(0, &qe);
+        if (q == -1 || (qual_ns >= 0 && qe == 0)) return false;
         pos_ += qe;
         if (q >= 0 || q == -2) qual_ns = q;
         return true;
