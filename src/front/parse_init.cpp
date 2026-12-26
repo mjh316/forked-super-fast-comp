@@ -293,6 +293,13 @@ usize Parser::next_slot(const StructDef* sd, usize prev) {
     return sd->is_union ? fs.size() : s + g->fields.size();
 }
 
+// Whether designator b comes after a in the order of ty's members (C++), .a.y after .a.x included.
+bool Parser::desig_after(Type* ty, const Expr* a, const Expr* b) {
+    usize i = desig_slot(ty, a), j = desig_slot(ty, b);
+    if (i != j || !ty->is_class()) return i <= j;
+    return a->a->kind == ExprKind::Desig && b->a->kind == ExprKind::Desig && desig_after(slot_type(ty, i), a->a, b->a);
+}
+
 static Type* anon_at(const StructDef* sd, usize i) {
     const Vec<Field>& fs = sd->fields;
     Type* g = i < fs.size() ? fs[i].top_anon : nullptr;
@@ -326,8 +333,12 @@ void Parser::fill_aggregate(Type* ty, Expr* r, Vec<Expr*>& L, usize& li, bool br
             usize slot = desig_slot(ty, e);
             if (cxx() && sfinae_ && braced && slot < cur && ty->is_struct() && !ty->sd->is_union && !in_runtime())
                 sfinae_fail_ = true;
-            else if (cxx() && braced && slot < cur && e->a->kind != ExprKind::Desig && ty->is_struct() && !ty->sd->is_union
-                     && !in_runtime() && !in_pattern_)
+            else if (cxx() && braced && at > 0 && ty->is_struct() && ty->sd->is_union && !in_runtime() && !in_pattern_
+                     && L[at - 1]->kind == ExprKind::Desig
+                     && (desig_slot(ty, L[at - 1]) != slot || !desig_after(ty, L[at - 1], e)))
+                fatal(e->loc, "an initializer of union '{}' can name only one member", Types::display(ty));
+            else if (cxx() && braced && at > 0 && ty->is_struct() && !in_runtime() && !in_pattern_
+                     && !desig_after(ty, L[at - 1], e))
                 fatal(e->loc, "designator '.{}' is out of order: C++ initializes the members of '{}' in declaration order",
                       interner().name(u32(e->ival)), Types::display(ty));
             cur = slot + 1;
