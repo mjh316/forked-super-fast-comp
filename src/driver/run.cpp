@@ -140,6 +140,8 @@ inline int main(int argc, char** argv, int first, bool diff) {
         return false;
     };
     int k = i + 1;
+    while (is_object(script) && k < argc && (is_source(argv[k]) || is_object(argv[k])))   // the program's name is a source's
+        units.push_back(script), script = argv[k++];
     for (struct stat st; k < argc && (is_source(argv[k]) || is_object(argv[k])) && ::stat(argv[k], &st) == 0 && S_ISREG(st.st_mode); ++k)
         units.push_back(argv[k]);
     usize sources_after = units.size();
