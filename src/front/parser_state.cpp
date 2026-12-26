@@ -714,6 +714,15 @@ again:
             left_out = true;
             continue;
         }
+        if (x.kind == EntryKind::Func && !take_unseen && !x.rt && static_cast<Func*>(x.p)->hidden_in) {
+            // (Friends defined in a class are found by argument-dependent lookup only.)
+            bool only = true;
+            for (const Func* f = static_cast<Func*>(x.p); f && only; f = f->next_overload) only = f->hidden_in;
+            if (only) {
+                left_out = true;
+                continue;
+            }
+        }
         int r = x.rt && !ns_effective(x.ns) ? lib_rank(sym) : ns_rank(x.ns);
         if (!x.rt && in_runtime() && r >= 0) r += 1 << 20;
         bool over_member = best && best->member && !x.member && !x.rt;
