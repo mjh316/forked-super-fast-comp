@@ -1,0 +1,1 @@
+namespace lib { template <class T> struct Box { int foo(); }; template <class T> int Box<T>::foo() { return 1; } } namespace o { inline int foo = 3; } namespace lib { using namespace o; int k() { return foo; } } int a(); int main() { return a() - 5 + lib::Box<int>().foo() - 1 + lib::k() - 3; }
