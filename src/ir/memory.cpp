@@ -3,6 +3,7 @@
 
 #include "ir/passes.h"
 
+#include "front/parser.h"
 #include "ir/alias.h"
 #include "ir/builder.h"
 #include "ir/cfg.h"
@@ -271,7 +272,7 @@ bool expand_small_mem_copies(Function& f, bool fields_only, bool vectors_only) {
             Vec<Inst*> seq;
             Vec<Pair<i64, Inst*>> vals;
             auto sb = IRBuilder(f).collect(b, seq);
-            bool vec = target_has_x86_vector_ops && m->align() >= 16 && m->imm % m->align() == 0;
+            bool vec = target_has_x86_vector_ops && (target_isa_bits & Sse2) && m->align() >= 16 && m->imm % m->align() == 0;
             Ty vt = m->align() == 64 ? Ty::V512 : m->align() == 32 ? Ty::V256 : Ty::V128;
             bool fl = !vec && m->imm % 4 == 0 && m->imm <= 16
                 && ((dst->op == Op::Alloca && floats[dst->id] == OnlyFloatAccess)
@@ -1281,6 +1282,7 @@ static bool split_mixed_then_scalar(Function& f, LocalScan& sc, bool small) {
 }
 
 bool sroa(Function& f, Sroa how) {
+    if (!(target_isa_bits & Sse2)) how.vectors = false;
     if (!how.scalars) {
         bool vec_access = false;
         auto vec_local = [](const Inst* i) { return i->op == Op::Alloca && vector_sized(i->imm); };

@@ -7,6 +7,8 @@
 #include "ir/util.h"
 #include "ir/x86_vops.h"
 
+#include "front/parser.h"
+
 namespace Ftl::IR {
 namespace {
 
@@ -3910,6 +3912,9 @@ class SadVectorizer {
         return each_loop_block(f_, [&](Block* b) { return run_block(b); });
     }
     bool run_block(Block* b) {
+        if constexpr (target_has_x86_vector_ops) {
+            if (!(target_isa_bits & Sse2)) return false;
+        }
         CountedLoop c;
         if (!match(b, c)) return false;
         if (Facts::on) [[unlikely]] Facts::vectorized(f_, b, "sum of absolute differences");

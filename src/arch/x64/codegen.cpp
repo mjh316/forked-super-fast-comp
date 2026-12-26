@@ -326,6 +326,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
    public:
     FuncGen(Function& f, const Module& m, FuncCode& out, const CodegenOptions& o)
         : FuncAlloc(f, o.optimize), mod_(m), out_(out), a_(out.a), avx_(own(f, o.isa & Avx, Avx)), avx2_(own(f, m.avx2, Avx2)),
+          sse2_((isa_of(m.isa, f) & Sse2) != 0),
           bmi_(own(f, o.isa & Bmi, Bmi)), bmi2_(own(f, o.isa & Bmi2, Bmi2)), lzcnt_(own(f, o.isa & Lzcnt, Lzcnt)), keep_fp_(o.frame_pointer),
           dbg_(o.debug), ssp_level_(o.stack_protector), ssp_fail_(o.stack_chk_fail) {
         region_avoid_ = RegMask{1} << R11;
@@ -348,7 +349,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
 
     void run() {
         if (dbg_) [[unlikely]] out_.dbg = std::make_unique<FuncDebug>();
-        for (int gi = 0, fi = 0; Ty t : f_.params) param_reg_.push_back(next_arg_reg(sse_arg(t), gi, fi));
+        for (int gi = 0, fi = 0; Ty t : f_.params) param_reg_.push_back(arg_reg(t, gi, fi));
         compact_ids(f_);
         prepare();
         analyze();
@@ -379,7 +380,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
     Unique<AliasInfo> ai_;
     Asm& a_;
     static bool own(const Function& f, bool program, u64 bit) { return isa_of(program ? bit : 0, f) & bit; }
-    bool avx_, avx2_;
+    bool avx_, avx2_, sse2_;
     bool ai_tried_ = false;
     bool bmi_, bmi2_, lzcnt_, keep_fp_;
     bool dbg_;
@@ -417,6 +418,8 @@ class FuncGen : public FuncAlloc<FuncGen> {
     Vec<Reg> saved_regs_;
     bool omit_fp_ = false, has_calls_ = false, has_vec_ = false, has_ymm_ = false, has_zmm_ = false;
     bool ivec_insts_ = false;
+    bool soft_fp_fn_ = false;
+    i32 fp_scratch_ = 0;
     [[nodiscard]] i32 xmm_slot_bytes() const { return has_zmm_ ? 64 : has_ymm_ ? 32 : has_vec_ ? 16 : 8; }
     bool has_tls_ = false;
     mutable i8 allocas_escape_ = -1;
@@ -754,6 +757,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
         has_vec_ |= vec;
         has_ymm_ |= ymm;
         has_zmm_ |= zmm;
+        soft_fp_fn_ = !sse2_ && (has_ty(Ty::F32) || has_ty(Ty::F64));
         has_tls_ |= s.tls;
         has_calls_ |= calls;
         omit_fp_ = opt_ && !s.stack_args && !keep_fp_;
@@ -1581,18 +1585,19 @@ class FuncGen : public FuncAlloc<FuncGen> {
         return true;
     }
 
-    static bool has_stack_args(const Inst* call) {
-        if (call->ops.size() <= 6) return false;
+    bool has_stack_args(const Inst* call) const {
+        usize start = call->callee ? 0 : 1;
         int gi = 0, fi = 0;
-        for (const Inst* o : call->ops) ++(sse_arg(o->ty) ? fi : gi);
-        return gi > 6 || fi > 8;
+        for (usize k = start; k < call->ops.size(); ++k)
+            if (arg_reg(call->ops[k]->ty, gi, fi) == NoReg) return true;
+        return false;
     }
     void compute_scratch_points() {
         scratch_points_.clear();
         alloc_scratch_.clear();
         const u32 rax = 1u << RAX, rcx = 1u << RCX, rdx = 1u << RDX, r11 = 1u << R11;
         int int_params = 0;
-        for (Ty t : f_.params) int_params += !sse_arg(t);
+        for (Ty t : f_.params) int_params += !sse_arg(t) && !soft_fp(t);
         for (Inst* i : fixed_insts_) {
             if (i->op == Op::Arg) {
                 if (int_params < 5) continue;
@@ -1759,13 +1764,13 @@ class FuncGen : public FuncAlloc<FuncGen> {
             for (int k : {2, 1})
                 if (Inst* o = i->ops[k]; !skip_[o->id])
                     iv.add_hint(o->id, o->op == Op::Phi && contains(o->ops, i));
-        if (calls(i)) iv.fixed_hint = sse_arg(i->ty) ? XMM0 : RAX;
+        if (calls(i)) iv.fixed_hint = ret_reg(i->ty);
     }
     void operand_hints(Inst* i) {
         if (i->op == Op::Ret) {
             if (!i->ops.empty() && !skip_[i->ops[0]->id]) {
                 LiveInterval& o = intervals_[i->ops[0]->id];
-                if (o.fixed_hint < 0) o.fixed_hint = sse_arg(i->ops[0]->ty) ? XMM0 : RAX;
+                if (o.fixed_hint < 0) o.fixed_hint = ret_reg(i->ops[0]->ty);
             }
             if (i->ops.size() == 2 && !skip_[i->ops[1]->id]) {
                 LiveInterval& o = intervals_[i->ops[1]->id];
@@ -1775,7 +1780,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
         if (i->op == Op::Call) {
             int gi = 0, fi = 0;
             for (Inst* o : i->ops) {
-                i32 r = next_arg_reg(sse_arg(o->ty), gi, fi);
+                i32 r = arg_reg(o->ty, gi, fi);
                 if (r >= 0 && !skip_[o->id] && intervals_[o->id].fixed_hint < 0)
                     intervals_[o->id].fixed_hint = i8(r);
             }
@@ -1790,7 +1795,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
     }
 
     bool needs_fp_register(Inst* c) {
-        if (c->fimm == 0.0) return false;
+        if (!sse2_ || c->fimm == 0.0) return false;
         auto calls = [](const Block* b) {
             return any_of(b->insts, [](const Inst* i) { return i->op == Op::Call; });
         };
@@ -2429,9 +2434,9 @@ class FuncGen : public FuncAlloc<FuncGen> {
         const Vec<CallSave>& s = call_saves_[it - call_positions_.begin()];
         return s.empty() ? nullptr : &s;
     }
-    static Reg second_ret_reg(const Inst* first, const Inst* second) {
-        bool fp = is_fp(first->ty);
-        return is_fp(second->ty) ? (fp ? XMM1 : XMM0) : fp ? RAX : RDX;
+    Reg second_ret_reg(const Inst* first, const Inst* second) const {
+        bool fp = sse_arg(first->ty);
+        return sse_arg(second->ty) ? (fp ? XMM1 : XMM0) : fp ? RAX : RDX;
     }
     Inst* call_hi(Inst* c) const {
         if (!c->callee || !c->callee->reg_ret) return nullptr;
@@ -2461,7 +2466,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
             }
     }
 
-    static bool reads_slot_operand(const Inst* i, const Inst* o) {
+    bool reads_slot_operand(const Inst* i, const Inst* o) const {
         if (i->ops.size() != 2 || i->ops[0] == i->ops[1] || is_xmm_ty(i->ops[0]->ty)) return false;
         if (is_int_compare(i->op)) return true;
         return i->ops[1] == o && i->op >= Op::Add && i->op <= Op::Xor && !is_div(i->op);
@@ -2662,6 +2667,11 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 spill_off_[k] = -off;
             }
         }
+        if (soft_fp_fn_) {
+            off = (off + 7) & ~7;
+            off += 24;
+            fp_scratch_ = -off;
+        }
         i32 body = off - n8;
         if (omit_fp_) {
             i32 frame = body > 0 ? ((body + 7) & ~7) + 8 : 0;
@@ -2675,10 +2685,192 @@ class FuncGen : public FuncAlloc<FuncGen> {
         frame_size_ = u32(total - n8);
     }
 
-    static bool is_xmm_ty(Ty t) { return t == Ty::F64 || t == Ty::F32 || is_vec_ty(t); }
+    bool is_xmm_ty(Ty t) const { return is_vec_ty(t) || (sse2_ && is_fp(t)); }
     static bool is_fp(Ty t) { return t == Ty::F64 || t == Ty::F32; }
-    static bool sse_arg(Ty t) { return is_fp(t) || t == Ty::V128; }
+    bool sse_arg(Ty t) const { return t == Ty::V128 || (sse2_ && is_fp(t)); }
+    bool soft_fp(Ty t) const { return !sse2_ && is_fp(t); }
     static u8 ss_sd(Ty t) { return t == Ty::F32 ? 0xF3 : 0xF2; }
+    Reg arg_reg(Ty t, int& gi, int& fi) const {
+        if (soft_fp(t)) return NoReg;
+        return next_arg_reg(sse_arg(t), gi, fi);
+    }
+    Reg ret_reg(Ty t) const { return sse_arg(t) ? XMM0 : RAX; }
+    Mem fp_slot(int k) const { return frame_mem(fp_scratch_ + 8 * k); }
+    void x87_rm(u8 op, int dig, const Mem& m) { a_.rm({op}, dig, m, false); }
+    void x87_fld(const MemRef& mr, Ty t) {
+        with_mem(mr, [&](const Mem& m) { x87_rm(t == Ty::F32 ? 0xD9 : 0xDD, 0, m); });
+    }
+    void x87_fstp(const Mem& m, Ty t) { x87_rm(t == Ty::F32 ? 0xD9 : 0xDD, 3, m); }
+    void x87_arith(Op op, const MemRef& mr, Ty t) {
+        u8 opc = t == Ty::F32 ? 0xD8 : 0xDC;
+        int dig = op == Op::FAdd ? 0 : op == Op::FMul ? 1 : op == Op::FSub ? 4 : 6;
+        with_mem(mr, [&](const Mem& m) { x87_rm(opc, dig, m); });
+    }
+    void x87_pop() {
+        a_.byte(0xDD);
+        a_.byte(0xD8);
+    }
+    void x87_fcomip() {
+        a_.byte(0xDF);
+        a_.byte(0xF1);
+    }
+    MemRef soft_fp_ref(Inst* v, int slot) {
+        MemRef mr;
+        if (in_memory(v, mr)) return mr;
+        mr.m = fp_slot(slot);
+        mr.sym = -1;
+        if (v->op == Op::FConst) {
+            u64 bits = fp_bits(v->fimm, v->ty == Ty::F32);
+            if (fits_i32(i64(bits))) a_.mov_mi(mr.m, i32(bits), 8);
+            else {
+                Reg t = scratch1();
+                a_.mov_ri(t, i64(bits), true);
+                a_.mov_mr(mr.m, t, 8);
+            }
+            return mr;
+        }
+        if (in_reg(v)) a_.mov_mr(mr.m, reg_of(v), 8);
+        else {
+            Reg t = scratch1();
+            move_to(t, v);
+            a_.mov_mr(mr.m, t, 8);
+        }
+        return mr;
+    }
+    void soft_fp_from_st0(Inst* i) {
+        Mem m = fp_slot(0);
+        x87_fstp(m, i->ty);
+        Reg d = dest(i, STmp);
+        a_.mov_rm(d, m, i->ty != Ty::F32);
+        finish(i, d);
+    }
+    void take_call_result(Inst* i) {
+        if (i->ty == Ty::None) return;
+        if (!soft_fp(i->ty)) return finish(i, ret_reg(i->ty));
+        soft_fp_from_st0(i);
+    }
+    void emit_ret_value(Inst* v) {
+        if (soft_fp(v->ty)) {
+            x87_fld(soft_fp_ref(v, 0), v->ty);
+            return;
+        }
+        move_to(ret_reg(v->ty), v);
+    }
+    Cond emit_soft_fp_compare(Inst* c) {
+        Inst* x = c->ops[0];
+        Inst* y = c->ops[1];
+        Op op = c->op;
+        if (op == Op::FLt || op == Op::FLe) {
+            swap(x, y);
+            op = swap_cmp(op);
+        }
+        MemRef mx = soft_fp_ref(x, 0);
+        MemRef my = soft_fp_ref(y, 1);
+        x87_fld(my, x->ty);
+        x87_fld(mx, x->ty);
+        x87_fcomip();
+        x87_pop();
+        switch (op) {
+            case Op::FGt: return CA;
+            case Op::FGe: return CAE;
+            case Op::FEq: return CE;
+            default: return CNE;
+        }
+    }
+    void emit_soft_fp_bin(Inst* i) {
+        MemRef mx = soft_fp_ref(i->ops[0], 0);
+        MemRef my = soft_fp_ref(i->ops[1], 1);
+        x87_fld(mx, i->ty);
+        x87_arith(i->op, my, i->ty);
+        soft_fp_from_st0(i);
+    }
+    void emit_soft_fp_minmax(Inst* i) {
+        MemRef mx = soft_fp_ref(i->ops[0], 0);
+        MemRef my = soft_fp_ref(i->ops[1], 1);
+        x87_fld(my, i->ty);
+        x87_fld(mx, i->ty);
+        x87_fcomip();
+        x87_pop();
+        Reg d = dest(i, STmp);
+        move_to(d, i->ops[0]);
+        Reg t = get_gpr(i->ops[1], GTmp);
+        usize unord = a_.jcc(CP);
+        usize keep = a_.jcc(i->op == Op::FMin ? CB : CA);
+        usize take_y = a_.pos();
+        a_.patch32(unord, u32(take_y - (unord + 4)));
+        a_.mov_rr(d, t, true);
+        usize done = a_.pos();
+        a_.patch32(keep, u32(done - (keep + 4)));
+        finish(i, d);
+    }
+    void emit_soft_sitof(Inst* i) {
+        Inst* x = i->ops[0];
+        Mem m = fp_slot(1);
+        Reg s = get_gpr(x, STmp);
+        a_.mov_mr(m, s, x->ty == Ty::I64 ? 8 : 4);
+        with_mem(MemRef{m}, [&](const Mem& mm) { x87_rm(x->ty == Ty::I64 ? 0xDF : 0xDB, x->ty == Ty::I64 ? 5 : 0, mm); });
+        soft_fp_from_st0(i);
+    }
+    void emit_soft_uitof(Inst* i) {
+        Inst* x = i->ops[0];
+        Mem m = fp_slot(1);
+        Reg s = get_gpr(x, STmp);
+        if (x->ty != Ty::I64) {
+            a_.mov_mr(m, s, 4);
+            a_.mov_mi(Mem{m.base, m.index, m.scale, m.disp + 4}, 0, 4);
+            with_mem(MemRef{m}, [&](const Mem& mm) { x87_rm(0xDF, 5, mm); });
+            return soft_fp_from_st0(i);
+        }
+        a_.test_rr(s, s, true);
+        usize neg = a_.jcc(CS);
+        a_.mov_mr(m, s, 8);
+        with_mem(MemRef{m}, [&](const Mem& mm) { x87_rm(0xDF, 5, mm); });
+        usize done = a_.jmp();
+        a_.patch32(neg, u32(a_.pos() - (neg + 4)));
+        Reg t = scratch1();
+        a_.mov_rr(t, s, true);
+        a_.shift_i(Shift::Shr, t, 1, true);
+        a_.mov_rr(scratch2(), s, true);
+        a_.alu_ri(Alu::And, scratch2(), 1, true);
+        a_.alu_rr(Alu::Or, t, scratch2(), true);
+        a_.mov_mr(m, t, 8);
+        with_mem(MemRef{m}, [&](const Mem& mm) { x87_rm(0xDF, 5, mm); });
+        a_.byte(0xDC);
+        a_.byte(0xC0); // fadd st(0), st(0)
+        a_.patch32(done, u32(a_.pos() - (done + 4)));
+        soft_fp_from_st0(i);
+    }
+    void emit_soft_ftosi(Inst* i) {
+        Mem cw = fp_slot(2);
+        Mem iv = fp_slot(1);
+        with_mem(MemRef{cw}, [&](const Mem& m) { x87_rm(0xD9, 7, m); });
+        x87_fld(soft_fp_ref(i->ops[0], 0), i->ops[0]->ty);
+        Reg orig = scratch1(), trunc = scratch2();
+        a_.mov_rm(orig, cw, false);
+        a_.mov_rr(trunc, orig, false);
+        a_.alu_ri(Alu::Or, trunc, 0x0C00, false);
+        a_.mov_mr(cw, trunc, 2);
+        with_mem(MemRef{cw}, [&](const Mem& m) { x87_rm(0xD9, 5, m); });
+        with_mem(MemRef{iv}, [&](const Mem& m) { x87_rm(i->ty == Ty::I64 ? 0xDF : 0xDB, i->ty == Ty::I64 ? 7 : 3, m); });
+        a_.mov_mr(cw, orig, 2);
+        with_mem(MemRef{cw}, [&](const Mem& m) { x87_rm(0xD9, 5, m); });
+        Reg d = dest(i, STmp);
+        a_.load_ext(d, iv, i->ty == Ty::I64 ? 8 : 4, true, i->ty == Ty::I64);
+        finish(i, d);
+    }
+    void emit_soft_fp_cvt(Inst* i, Ty from, Ty to) {
+        x87_fld(soft_fp_ref(i->ops[0], 1), from);
+        Mem m = fp_slot(0);
+        x87_fstp(m, to);
+        if (to == Ty::F32) {
+            x87_fld(MemRef{m}, Ty::F32);
+            soft_fp_from_st0(i);
+            return;
+        }
+        Reg d = dest(i, STmp);
+        a_.mov_rm(d, m, true);
+        finish(i, d);
+    }
     void load_promoted(const Vec<Pair<i32, i8>>& loads) {
         for (auto& [v, r] : loads) reg_load(static_cast<Reg>(r), spill_mem(home_loc_[v]));
     }
@@ -3952,8 +4144,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
         Vec<Pair<Inst*, Reg>> to_spill;
         Vec<Pair<Inst*, i32>> from_stack;
         for (i64 k = 0; k < i64(f_.params.size()); ++k) {
-            bool fp = sse_arg(f_.params[k]);
-            Reg src = next_arg_reg(fp, gi, fi);
+            Reg src = arg_reg(f_.params[k], gi, fi);
             Inst* arg = nullptr;
             for (Inst* x : args)
                 if (x->imm == k) arg = x;
@@ -4256,6 +4447,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 } else if (!(o->op == Op::FConst && skip_[o->id] == Fold::Remat) && !in_reg(o) && !spilled(o)) {
                     return false;
                 }
+                if (!sse2_ && in_reg(o) && reg_of(o) == d) return false;
             }
             return true;
         }
@@ -4286,6 +4478,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
         Inst* y = c->ops[1];
         Op op = c->op;
         if (op >= Op::FEq) {
+            if (!sse2_) return emit_soft_fp_compare(c);
             if (op == Op::FLt || op == Op::FLe) {
                 swap(x, y);
                 op = swap_cmp(op);
@@ -4869,7 +5062,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
     Vec<u8> restore_at_;
 
     void shrink_wrap() {
-        if (!opt_ || !omit_fp_ || ssp_ || (saved_regs_.empty() && !frame_size_)) return;
+        if (soft_fp_fn_ || !opt_ || !omit_fp_ || ssp_ || (saved_regs_.empty() && !frame_size_)) return;
         Vec<u8> in;
         Vec<Block*> roots;
         const Vec<u8>& hard = frame_required();
@@ -5205,7 +5398,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 }
                 fix.push_back(a_.jcc(ret_side == 0 ? invert(cc) : cc));
             } else if (i->op == Op::Ret) {
-                if (!i->ops.empty()) move_to(sse_arg(i->ops[0]->ty) ? XMM0 : RAX, i->ops[0]);
+                if (!i->ops.empty()) emit_ret_value(i->ops[0]);
                 leave_avx();
                 a_.ret();
             } else if (i->op != Op::Br && i->op != Op::Arg && !skip_[i->id] && needed[i->id]) {
@@ -6329,12 +6522,12 @@ class FuncGen : public FuncAlloc<FuncGen> {
     Block* edge_to_ = nullptr;
     RegMask edge_busy_ = 0;
     static constexpr Reg syscall_regs[] = {RAX, RDI, RSI, RDX, R10, R8, R9};
-    static RegMask arg_regs(const Inst* c) {
+    RegMask arg_regs(const Inst* c) const {
         RegMask m = 0;
         if (c->op == Op::Call) {
             int gi = 0, fi = 0;
             for (const Inst* o : c->ops)
-                if (Reg r = next_arg_reg(sse_arg(o->ty), gi, fi); r != NoReg) m |= RegMask{1} << r;
+                if (Reg r = arg_reg(o->ty, gi, fi); r != NoReg) m |= RegMask{1} << r;
         } else if (c->op == Op::Syscall && !is_inline_atomic_op(c)) {
             for (usize k = 0; k < c->ops.size() && k < std::size(syscall_regs); ++k) m |= RegMask{1} << syscall_regs[k];
         }
@@ -6461,10 +6654,10 @@ class FuncGen : public FuncAlloc<FuncGen> {
         int size = int(asm_arg(i));
         if (asm_kind(i) == AsmOp::AtomicLoad) {
             MemRef mr = mem_of(i->ops[1], GTmp);
-            Reg d = dest(i, is_fp(i->ty) ? XS : STmp);
+            Reg d = dest(i, is_xmm_ty(i->ty) ? XS : STmp);
             with_mem(mr, [&](const Mem& m) {
-                if (i->ty == Ty::F32) a_.sse_rm(0xF3, 0x10, d, m);
-                else if (i->ty == Ty::F64) a_.movsd_rm(d, m);
+                if (sse2_ && i->ty == Ty::F32) a_.sse_rm(0xF3, 0x10, d, m);
+                else if (sse2_ && i->ty == Ty::F64) a_.movsd_rm(d, m);
                 else a_.load_ext(d, m, size, false, true);
             });
             return finish(i, d);
@@ -6487,7 +6680,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
             });
             return finish(i, d);
         }
-        if (is_fp(v->ty)) {
+        if (sse2_ && is_fp(v->ty)) {
             Reg s = get_xmm(v, XS);
             at_addr(i->ops[1], GTmp, [&](const Mem& m) {
                 if (v->ty == Ty::F32) a_.sse_rm(0xF3, 0x11, s, m);
@@ -6500,7 +6693,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
             at_addr(i->ops[1], GTmp, [&](const Mem& m) { a_.mov_mr(m, s, size); });
         }
     }
-    static bool owns_r11(const Inst* i) {
+    bool owns_r11(const Inst* i) const {
         return (i->op == Op::Syscall && !is_inline_atomic_op(i)) || i->op == Op::MemCopy || (i->op == Op::Call && has_stack_args(i));
     }
     static_assert(NoReg == -1);
@@ -6833,6 +7026,11 @@ class FuncGen : public FuncAlloc<FuncGen> {
             case Op::FDiv:
             case Op::FMin:
             case Op::FMax: {
+                if (!sse2_) {
+                    if (i->op == Op::FMin || i->op == Op::FMax) emit_soft_fp_minmax(i);
+                    else emit_soft_fp_bin(i);
+                    return;
+                }
                 Inst* x = i->ops[0];
                 Inst* y = i->ops[1];
                 Reg d = dest(i, XS);
@@ -6968,6 +7166,19 @@ class FuncGen : public FuncAlloc<FuncGen> {
             }
             case Op::FNeg:
             case Op::FAbs: {
+                if (!sse2_) {
+                    Reg d = dest(i, STmp);
+                    move_to(d, i->ops[0]);
+                    if (i->ty == Ty::F32) {
+                        if (i->op == Op::FNeg) a_.alu_ri(Alu::Xor, d, i32(0x80000000), false);
+                        else a_.alu_ri(Alu::And, d, 0x7FFFFFFF, false);
+                    } else {
+                        Reg t = scratch1();
+                        a_.mov_ri(t, i->op == Op::FNeg ? i64(0x8000000000000000ull) : i64(0x7FFFFFFFFFFFFFFFull), true);
+                        a_.alu_rr(i->op == Op::FNeg ? Alu::Xor : Alu::And, d, t, true);
+                    }
+                    return finish(i, d);
+                }
                 bool neg = i->op == Op::FNeg;
                 Reg d = dest(i, XS);
                 Reg x = NoReg;
@@ -6988,6 +7199,26 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 return finish(i, d);
             }
             case Op::FCopySign: {
+                if (!sse2_) {
+                    Reg d = dest(i, STmp);
+                    move_to(d, i->ops[0]);
+                    Reg s = get_gpr(i->ops[1], GTmp);
+                    if (i->ty == Ty::F32) {
+                        a_.alu_ri(Alu::And, d, 0x7FFFFFFF, false);
+                        Reg t = scratch1();
+                        a_.mov_rr(t, s, false);
+                        a_.alu_ri(Alu::And, t, i32(0x80000000), false);
+                        a_.alu_rr(Alu::Or, d, t, false);
+                    } else {
+                        Reg mag = scratch1(), sgn = scratch2();
+                        a_.mov_ri(mag, i64(0x7FFFFFFFFFFFFFFFull), true);
+                        a_.mov_ri(sgn, i64(0x8000000000000000ull), true);
+                        a_.alu_rr(Alu::And, d, mag, true);
+                        a_.alu_rr(Alu::And, sgn, s, true);
+                        a_.alu_rr(Alu::Or, d, sgn, true);
+                    }
+                    return finish(i, d);
+                }
                 Inst* a = i->ops[0];
                 Reg t = xmm_tmp();
                 move_to(t, i->ops[1]);
@@ -7004,6 +7235,12 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 return finish(i, s);
             }
             case Op::FSqrt: {
+                if (!sse2_) {
+                    x87_fld(soft_fp_ref(i->ops[0], 1), i->ty);
+                    a_.byte(0xD9);
+                    a_.byte(0xFA);
+                    return soft_fp_from_st0(i);
+                }
                 Reg d = dest(i, XS);
                 if (i->ty == Ty::V2F64) {
                     Reg x = get_xmm(i->ops[0], XTmp);
@@ -7015,6 +7252,12 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 return finish(i, d);
             }
             case Op::FRound: {
+                if (!sse2_) {
+                    x87_fld(soft_fp_ref(i->ops[0], 1), i->ty);
+                    a_.byte(0xD9);
+                    a_.byte(0xFC);
+                    return soft_fp_from_st0(i);
+                }
                 Reg d = dest(i, XS);
                 Reg x = get_xmm(i->ops[0], XTmp);
                 u8 opc = i->ty == Ty::F32 ? 0x0A : 0x0B;
@@ -7024,6 +7267,12 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 return finish(i, d);
             }
             case Op::FFma: {
+                if (!sse2_) {
+                    x87_fld(soft_fp_ref(i->ops[0], 0), i->ty);
+                    x87_arith(Op::FMul, soft_fp_ref(i->ops[1], 1), i->ty);
+                    x87_arith(Op::FAdd, soft_fp_ref(i->ops[2], 0), i->ty);
+                    return soft_fp_from_st0(i);
+                }
                 Inst* x = i->ops[0];
                 Inst* y = i->ops[1];
                 bool neg = false;
@@ -7061,6 +7310,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 return finish(i, d);
             }
             case Op::SIToF: {
+                if (!sse2_) return emit_soft_sitof(i);
                 Reg d = dest(i, XS);
                 Reg s = get_gpr(i->ops[0], STmp);
                 if (Reg m = quiet_xmm(); m != NoReg && a_.vex_mode)
@@ -7072,6 +7322,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 return finish(i, d);
             }
             case Op::UIToF: {
+                if (!sse2_) return emit_soft_uitof(i);
                 Reg d = dest(i, XS);
                 Reg x = scratch1(), t = scratch2();
                 move_to(x, i->ops[0]);
@@ -7091,17 +7342,31 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 return finish(i, d);
             }
             case Op::FRound32: {
+                if (!sse2_) {
+                    x87_fld(soft_fp_ref(i->ops[0], 1), Ty::F64);
+                    Mem m = fp_slot(0);
+                    x87_fstp(m, Ty::F32);
+                    x87_fld(MemRef{m}, Ty::F32);
+                    return soft_fp_from_st0(i);
+                }
                 Reg d = dest(i, XS);
                 scalar_rr(0xF2, 0x5A, d, get_xmm(i->ops[0], XTmp));
                 a_.sse_rr(0xF3, 0x5A, d, d);
                 return finish(i, d);
             }
             case Op::FToSI: {
+                if (!sse2_) return emit_soft_ftosi(i);
                 Reg d = dest(i, STmp);
                 a_.sse_rr(ss_sd(i->ops[0]->ty), 0x2C, d, get_xmm(i->ops[0], XS), i->ty == Ty::I64);
                 return finish(i, d);
             }
             case Op::Bitcast: {
+                if (!sse2_ && (is_fp(i->ty) || is_fp(i->ops[0]->ty))) {
+                    Reg d = dest(i, STmp);
+                    move_to(d, i->ops[0]);
+                    if (i->ty == Ty::I32 || i->ty == Ty::F32) a_.mov_rr(d, d, false);
+                    return finish(i, d);
+                }
                 if (is_xmm_ty(i->ty)) {
                     Reg d = dest(i, XS);
                     move_to(d, i->ops[0]);
@@ -7115,6 +7380,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
             }
             case Op::FExt:
             case Op::FTrunc: {
+                if (!sse2_) return emit_soft_fp_cvt(i, i->ops[0]->ty, i->ty);
                 Reg d = dest(i, XS);
                 MemRef sm;
                 if (in_memory(i->ops[0], sm)) {
@@ -7167,6 +7433,10 @@ class FuncGen : public FuncAlloc<FuncGen> {
             case Op::Load: {
                 MemRef mr = mem_of(i->ops[0], GTmp);
                 bool xmm = is_xmm_ty(i->ty);
+                if (!sse2_ && i->ty == Ty::F64 && i->mem == Ty::F32) {
+                    with_mem(mr, [&](const Mem& m) { x87_rm(0xD9, 0, m); });
+                    return soft_fp_from_st0(i);
+                }
                 Reg d = dest(i, xmm ? XS : STmp);
                 if (i->ty == Ty::F64 && i->mem == Ty::F32) a_.xorpd(d, d);
                 with_mem(mr, [&](const Mem& m) {
@@ -7220,6 +7490,28 @@ class FuncGen : public FuncAlloc<FuncGen> {
                     at_addr(i->ops[0], GTmp, [&](const Mem& m) { a_.movups_mr(m, s); });
                 } else if (i64 bits; (i->mem == Ty::F32 || i->mem == Ty::F64) && fp_const_bits(v, i->mem, bits)) {
                     at_addr(i->ops[0], GTmp, [&](const Mem& m) { a_.mov_mi(m, i32(bits), size); });
+                } else if (!sse2_ && (i->mem == Ty::F32 || i->mem == Ty::F64)) {
+                    Inst* src = v;
+                    if (i->mem == Ty::F32 && v->ty == Ty::F64) {
+                        x87_fld(soft_fp_ref(v, 1), Ty::F64);
+                        Mem tmp = fp_slot(0);
+                        x87_fstp(tmp, Ty::F32);
+                        Reg t = scratch1();
+                        a_.mov_rm(t, tmp, false);
+                        at_addr(i->ops[0], GTmp, [&](const Mem& m) { a_.mov_mr(m, t, 4); });
+                        return;
+                    }
+                    if (i->mem == Ty::F64 && v->ty == Ty::F32) {
+                        x87_fld(soft_fp_ref(v, 1), Ty::F32);
+                        Mem tmp = fp_slot(0);
+                        x87_fstp(tmp, Ty::F64);
+                        Reg t = scratch1();
+                        a_.mov_rm(t, tmp, true);
+                        at_addr(i->ops[0], GTmp, [&](const Mem& m) { a_.mov_mr(m, t, 8); });
+                        return;
+                    }
+                    Reg s = get_gpr(src, STmp);
+                    at_addr(i->ops[0], GTmp, [&](const Mem& m) { a_.mov_mr(m, s, size); });
                 } else if (i->mem == Ty::F32 && v->ty == Ty::F32) {
                     Reg s = get_xmm(v, XS);
                     at_addr(i->ops[0], GTmp, [&](const Mem& m) { a_.sse_rm(0xF3, 0x11, s, m); });
@@ -7254,6 +7546,12 @@ class FuncGen : public FuncAlloc<FuncGen> {
             }
             case Op::FConst: {
                 if (loc_[i->id] == no_loc) return;
+                if (!sse2_) {
+                    Reg d = dest(i, STmp);
+                    u64 bits = fp_bits(i->fimm, i->ty == Ty::F32);
+                    a_.mov_ri(d, i64(bits), true);
+                    return finish(i, d);
+                }
                 Reg d = dest(i, XS);
                 with_mem(pool_ref(i), [&](const Mem& m) { a_.movsd_rm(d, m); });
                 return finish(i, d);
@@ -7269,9 +7567,10 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 Reg dr = RAX, sr = RCX;
                 if (n > 512) move_to(RAX, i->ops[0]), move_to(RCX, i->ops[1]);
                 else dr = get_gpr(i->ops[0], RAX), sr = get_gpr(i->ops[1], RCX);
-                Reg c = n >= 16 ? xs() : NoReg;
+                bool sse = (isa_of(mod_.isa, f_) & Sse2) != 0;
+                Reg c = sse && n >= 16 ? xs() : NoReg;
                 if (n > 512) {
-                    bool y = has_ymm_ || has_zmm_;
+                    bool y = sse && (has_ymm_ || has_zmm_);
                     i64 m = n / 128 * 128;
                     if (fits_i32(m)) {
                         a_.lea(RAX, Mem{RAX, NoReg, 1, i32(m)});
@@ -7284,22 +7583,30 @@ class FuncGen : public FuncAlloc<FuncGen> {
                         a_.unary(Unary::Neg, RDX, true);
                     }
                     usize top = a_.pos();
-                    for (i32 d = 0; d < 128; d += y ? 32 : 16) {
-                        Mem s{RCX, RDX, 1, d}, t{RAX, RDX, 1, d};
-                        if (y) a_.vmovdqu_rm(c, s, true), a_.vmovdqu_mr(t, c, true);
-                        else a_.movups_rm(c, s), a_.movups_mr(t, c);
+                    if (sse) {
+                        for (i32 d = 0; d < 128; d += y ? 32 : 16) {
+                            Mem s{RCX, RDX, 1, d}, t{RAX, RDX, 1, d};
+                            if (y) a_.vmovdqu_rm(c, s, true), a_.vmovdqu_mr(t, c, true);
+                            else a_.movups_rm(c, s), a_.movups_mr(t, c);
+                        }
+                    } else {
+                        for (i32 d = 0; d < 128; d += 8) {
+                            a_.mov_rm(R11, Mem{RCX, RDX, 1, d}, true);
+                            a_.mov_mr(Mem{RAX, RDX, 1, d}, R11, 8);
+                        }
                     }
                     a_.alu_ri(Alu::Add, RDX, 128, true);
                     usize back = a_.jcc(CNE);
                     a_.patch32(back, u32(i64(top) - i64(back + 4)));
                     n -= m;
                 }
-                if (has_ymm_ || has_zmm_)
+                if (sse && (has_ymm_ || has_zmm_))
                     for (; o + 32 <= n; o += 32) {
                         a_.vmovdqu_rm(c, Mem{sr, NoReg, 1, i32(o)}, true);
                         a_.vmovdqu_mr(Mem{dr, NoReg, 1, i32(o)}, c, true);
                     }
-                for (; o + 16 <= n; o += 16) {
+                if (sse)
+                    for (; o + 16 <= n; o += 16) {
                     Mem s{sr, NoReg, 1, i32(o)}, d{dr, NoReg, 1, i32(o)};
                     if (has_ymm_ || has_zmm_) {
                         a_.vmovdqu_rm(c, s, false);
@@ -7328,11 +7635,11 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 bool bound = !table.empty() && !i->callee->fnptr_unchecked;
                 Reg id = NoReg;
                 for (int gi = 0, fi = 0, k = 0; !table.empty() && k <= i->callee->dispatch_arg; ++k)
-                    id = next_arg_reg(sse_arg(i->ops[k]->ty), gi, fi);
+                    id = arg_reg(i->ops[k]->ty, gi, fi);
                 if (tail_call(i)) {
                     Vec<Move> moves;
                     int gi = 0, fi = 0;
-                    for (Inst* o : i->ops) moves.push_back({next_arg_reg(sse_arg(o->ty), gi, fi), o});
+                    for (Inst* o : i->ops) moves.push_back({arg_reg(o->ty, gi, fi), o});
                     parallel_move(moves);
                     release_tmps();
                     leave_avx();
@@ -7358,7 +7665,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 Vec<Inst*> stack_args;
                 int gi = 0, fi = 0;
                 for (Inst* o : i->ops) {
-                    if (Reg r = next_arg_reg(sse_arg(o->ty), gi, fi); r != NoReg) moves.push_back({r, o});
+                    if (Reg r = arg_reg(o->ty, gi, fi); r != NoReg) moves.push_back({r, o});
                     else stack_args.push_back(o);
                 }
                 i32 stack_bytes = i32(stack_args.size()) * 8;
@@ -7397,7 +7704,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 }
                 if (stack_bytes) a_.alu_ri(Alu::Add, RSP, stack_bytes, true);
                 load_pinned_masks();
-                if (i->ty != Ty::None) finish(i, sse_arg(i->ty) ? XMM0 : RAX);
+                take_call_result(i);
                 restore_after_call(i);
                 return;
             }
@@ -7492,9 +7799,9 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 if (i->ops.size() == 2)
                     parallel_move(
                         {{second_ret_reg(i->ops[0], i->ops[1]), i->ops[1]},
-                         {is_fp(i->ops[0]->ty) ? XMM0 : RAX, i->ops[0]}}
+                         {ret_reg(i->ops[0]->ty), i->ops[0]}}
                     );
-                else if (!i->ops.empty()) move_to(sse_arg(i->ops[0]->ty) ? XMM0 : RAX, i->ops[0]);
+                else if (!i->ops.empty()) emit_ret_value(i->ops[0]);
                 epilogue();
                 return;
             case Op::CallHi:
@@ -7506,12 +7813,26 @@ class FuncGen : public FuncAlloc<FuncGen> {
     }
 };
 
-void emit_block_kernel(Asm& a, bool avx, bool is_set) {
+void emit_block_kernel(Asm& a, bool avx, bool is_set, bool sse) {
     auto jcc8 = [&](u8 cc) {
         a.byte(u8(0x70 + cc));
         a.byte(0);
         return a.pos() - 1;
     };
+    if (!sse) {
+        a.mov_rr(RAX, RDI, true);
+        if (is_set) a.movzx8(R8, RSI);
+        a.mov_rr(RCX, RDX, true);
+        if (is_set) {
+            a.mov_rr(R11, RAX, true);
+            a.mov_rr(RAX, R8, true);
+        }
+        a.byte(0xF3);
+        a.byte(is_set ? 0xAA : 0xA4);
+        if (is_set) a.mov_rr(RAX, R11, true);
+        a.ret();
+        return;
+    }
     auto bind32 = [&](usize at) { a.patch32(at, u32(a.pos() - (at + 4))); };
     auto bind = [&](usize at) {
         if (a.pos() - (at + 1) > 127) fatal("internal: memory block op jump out of range");
@@ -7860,7 +8181,7 @@ void generate(Function* f, const Module& m, const CodegenOptions& opts, FuncCode
     }
     if (f->is_runtime && !f->user_body && f->params.size() == 3 && (f->name == "memset" || f->name == "memcpy")) {
         out.a.vex_mode = opts.isa & Avx;
-        emit_block_kernel(out.a, opts.isa & Avx, f->name == "memset");
+        emit_block_kernel(out.a, opts.isa & Avx, f->name == "memset", (opts.isa & Sse2) != 0);
         out.a.vex_mode = false;
         return;
     }

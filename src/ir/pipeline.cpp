@@ -414,7 +414,7 @@ static void optimize_function(const Module& m, Function& f, int level, Function*
         if (target_has_x86_vector_ops) canonicalize_constants(f);
         if (target_has_x86_vector_ops && Facts::on) [[unlikely]] Facts::loops_seen(f);
         u64 isa = isa_of(m.isa, f);
-        if (target_vector_bits
+        if (target_vector_bits && (isa & Sse2)
             && GATED(loops, vectorize_loops(f, isa & Avx2, m.zmm, fma_of(m.isa, f), m.optimize_size))) {
             simplify(f);
             fold_constant_branches(f);
@@ -438,7 +438,8 @@ static void optimize_function(const Module& m, Function& f, int level, Function*
             bool locals = (f.blocks.size() <= 128 ? has_entry_allocas(f) : has_small_allocas(f)) && simplify_cfg(f);
             if (full) locals |= split_copy_words(f);
             if (full) locals |= expand_small_mem_copies(f, false, true);
-            bool promoted = (full || locals) && sroa(f, {.vectors = full, .scalars = locals, .small = true});
+            bool promoted = (full || locals)
+                && sroa(f, {.vectors = full && (isa_of(m.isa, f) & Sse2), .scalars = locals, .small = true});
             if (promoted) simplify(f);
             if (full && if_convert(f, vectors_free(m, f), false, !promoted)) {
                 simplify_cfg(f);
@@ -464,11 +465,13 @@ static void optimize_function(const Module& m, Function& f, int level, Function*
         }
         GATED(loops, reassociate_loop_chains(f));
         reassociate_by_height(f);
-        if (target_has_x86_vector_ops && slp_vectorize(m, f)) eliminate_dead_code(f), checked_dominance(f, "slp");
+        if (target_has_x86_vector_ops && (isa & Sse2) && slp_vectorize(m, f))
+            eliminate_dead_code(f), checked_dominance(f, "slp");
         bool floats = has_floats(f);
-        if (target_has_x86_vector_ops && GATED(floats, slp_vectorize_f32x4(m, f)))
+        if (target_has_x86_vector_ops && (isa & Sse2) && GATED(floats, slp_vectorize_f32x4(m, f)))
             eliminate_dead_code(f), checked_dominance(f, "slp f32x4");
-        if (target_has_x86_vector_ops && slp_vectorize_int(m, f)) eliminate_dead_code(f), checked_dominance(f, "slp int");
+        if (target_has_x86_vector_ops && (isa & Sse2) && slp_vectorize_int(m, f))
+            eliminate_dead_code(f), checked_dominance(f, "slp int");
         if (split_combined_stores(f)) eliminate_dead_code(f);
         if (split_reloaded_copies(f)) eliminate_dead_code(f);
         if (GATED(loops, reduce_counter_products(f))) eliminate_dead_code(f);
@@ -514,7 +517,8 @@ static void optimize_function(const Module& m, Function& f, int level, Function*
             merged = true;
         }
         if (merged) eliminate_dead_code(f);
-        if constexpr (target_has_x86_vector_ops) merge_zero_stores(f, isa_of(m.isa, f) & Avx2);
+        if constexpr (target_has_x86_vector_ops)
+            if (isa_of(m.isa, f) & Sse2) merge_zero_stores(f, isa_of(m.isa, f) & Avx2);
         merge_duplicate_phis(f);
         bool decided = false;
         for (Block* b : f.blocks)

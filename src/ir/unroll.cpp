@@ -5,6 +5,8 @@
 #include "ir/cfg.h"
 #include "ir/passes.h"
 
+#include "front/parser.h"
+
 namespace Ftl::IR {
 
 static bool i32_range(const Inst* v) {
@@ -1089,7 +1091,7 @@ class FullUnroller {
             bool one_block = false;
             for (Block* s : exit->succs) one_block |= s == c.pre || (c.pre->preds.size() == 1 && c.pre->preds[0] == s);
             if (trip > nested_cap_) return 0;
-            if (target_has_x86_vector_ops && trip >= 8 && body.size() == 1 && !skip && !c.walk
+            if (target_has_x86_vector_ops && (target_isa_bits & Sse2) && trip >= 8 && body.size() == 1 && !skip && !c.walk
                 && vectorize_byte_row(f_, h))
                 return 1;
             if (trip > 8 && !one_block) return 0;
