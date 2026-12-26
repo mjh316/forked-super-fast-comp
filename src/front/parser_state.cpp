@@ -650,7 +650,10 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, const NsSeen* se
                 bool cycle = false;
                 for (const NsSeen* p = &here; p && !cycle; p = p->up) cycle = p->ns == nss_[ns].usings[i];
                 if (cycle) continue;
-                if (const Entry* e = lookup_in(nss_[ns].usings[i], sym, true, &here)) return e;
+                if (const Entry* e = lookup_in(nss_[ns].usings[i], sym, true, &here)) {
+                    if (!e->unit || st.size() < 2 || !entry_unseen(*e)) return e;
+                    if (!unseen) unseen = e;   // (a later directive can lead to one that this unit has)
+                }
             }
     if (via_using && ns && nss_[ns].using_std_pos
         && (nss_[ns].using_std_pos == SIZE_MAX || using_visible(nss_[ns].using_std_pos)))
