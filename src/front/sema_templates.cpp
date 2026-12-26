@@ -10060,7 +10060,9 @@ bool Parser::trait_value(StringView base, const Vec<Type*>& ts) {
     else if (base == "is_rvalue_reference") r = t->kind == TypeKind::Ref && t->rref;
     else if (base == "is_array") r = t->kind == TypeKind::Array && t->count != 0;
     else if (base == "is_base_of")
-        r = ts.size() == 2 && (complete_lazy(ts[1]), true)
+        r = ts.size() == 2 && ts[0]->is_struct() && ts[1]->is_struct() && ts[0]->sd == ts[1]->sd
+                ? !ts[0]->sd->is_union && !is_rt_scalar(ts[0])
+                : ts.size() == 2 && (complete_lazy(ts[1]), true)
             && ((ts[0]->is_struct() && ts[1]->is_struct() && !is_rt_scalar(ts[0]) && !ts[0]->sd->is_union
                  && !ts[1]->sd->is_union
                  && (ts[0]->sd == ts[1]->sd || is_base_of(ts[0], ts[1], nullptr)

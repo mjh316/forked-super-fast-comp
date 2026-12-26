@@ -569,8 +569,9 @@ DeclSpec Parser::decl_spec_impl(Type* base) {
     int qual_ns = -1;
     auto skip_qualifier = [&] {
         usize qe;
-        int q = qual_chain(0, &qe);
-        if (q == -1) return false;
+        // (After lib:: the next name is lib's, not one that lookup finds from here.)
+        int q = qual_ns >= 0 ? qual_chain(0, &qe, qual_ns) : qual_chain(0, &qe);
+        if (q == -1 || (qual_ns >= 0 && qe == 0)) return false;
         pos_ += qe;
         if (q >= 0 || q == -2) qual_ns = q;
         return true;
@@ -4566,7 +4567,7 @@ void Parser::using_declaration() {
     Entry copy = *e;
     const Entry* own = lookup(sym);
     if (copy.kind == EntryKind::Template && !static_cast<TemplateDef*>(copy.p)->is_class && own && own != e
-        && own->kind == EntryKind::Template && !static_cast<TemplateDef*>(own->p)->is_class && own->ns == cur_ns_
+        && (!own->rt || in_runtime() || copy.rt) && own->kind == EntryKind::Template && !static_cast<TemplateDef*>(own->p)->is_class && own->ns == cur_ns_
         && own->depth == depth()) {
         TemplateDef* head = static_cast<TemplateDef*>(own->p);
         TemplateDef* used = static_cast<TemplateDef*>(copy.p);
@@ -6188,8 +6189,9 @@ void Parser::top_level() {
                 Vec<Func*> stand_ins;
                 Vec<TArg> given;
                 if (!deduced_spec) given = spec_args_;
+                const Vec<TemplateDef*> tds = spec_tds_;   // (checking constraints can parse, which clears spec_tds_)
                 for (int exact = 1; exact >= 0 && !best; --exact)
-                    for (TemplateDef* td : spec_tds_) {
+                    for (TemplateDef* td : tds) {
                         if (given.size() > td->params.size()) continue;
                         Vec<Expr*> none;
                         Vec<TArg> tmp;

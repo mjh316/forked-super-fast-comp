@@ -405,6 +405,7 @@ bool Parser::arm_converts_to_class(Expr* x, Type* ct) {
     if (x->ty->kind == TypeKind::Void) return false;
     if (x->ty->is_class() && (x->ty->sd == ct->sd || is_base_of(ct, x->ty, nullptr))) return true;
     if (x->ty->is_class() && has_conversion_to(x, ct)) return true;
+    if (ct->sd->str_view && x->ty->is_class() && !x->ty->is_string() && !is_str_view(x->ty)) return false;
     if (is_function_wrapper(ct) || ct->sd->str_view) return true;
     Vec<Func*> ctors;
     for (Func* m : ct->sd->methods)
@@ -2436,6 +2437,17 @@ Expr* Parser::postfix_full(Expr* e) {
                 if (TemplateDef* td = member_templates_of(obj, name, tds, loc)) {
                     Vec<TArg> bound = parse_template_arg_list(td, &tds);
                     bool xobj = std::ranges::all_of(tds, [](const TemplateDef* t) { return t->xobj; });
+                    if (!is(Tok::LParen)) {   // a static member's specialization, named but not called
+                        Func* named = nullptr;
+                        for (TemplateDef* t : tds)
+                            if (bound.size() <= t->params.size())
+                                if (Func* f = instantiate_func(t, bound); f && f->is_static) named = named ? named : f;
+                        if (!named) fatal(loc, "no static member function template '{}' matches these template arguments", nm);
+                        deduce_ret_now(named);
+                        use(named);
+                        e = has_effects(e) ? comma(cast(e, void_type), fn_ref(named, loc)) : fn_ref(named, loc);
+                        continue;
+                    }
                     e = finish_member_template_call(xobj ? e : obj, tds, bound, parse_args(), loc);
                     continue;
                 }
@@ -2996,7 +3008,8 @@ Expr* Parser::number_literal() {
         if (imag) return cplx_const(0, e->fval, t.suffix & SufFloat, loc);
         return udl_suffix(e, loc);
     }
-    if (t.suffix & SufChar8) return udl_suffix(int_lit(t.ival & 255, cxx() ? char8_type : uchar_type, loc), loc);
+    if (t.suffix & SufChar8) return udl_suffix(int_lit(lex_options.no_char8 && cxx() ? i64(i8(t.ival)) : t.ival & 255,
+                                                          !cxx() ? uchar_type : lex_options.no_char8 ? char_type : char8_type, loc), loc);
     return udl_suffix(int_lit(t.ival, cxx() ? char_type : int_type, loc), loc);
 }
 
@@ -3678,7 +3691,7 @@ Expr* Parser::string_literal(const Token& t, SrcLoc loc) {
         g->cv = Var::obj_const;
         return udl_suffix(var_ref(g, loc), loc, i64(cps.size()));
     }
-    Type* elem = !(t.suffix & SufStr8) ? char_type : cxx() ? char8_type : c_stdc_version > 201710 ? uchar_type : char_type;
+    Type* elem = !(t.suffix & SufStr8) || (cxx() && lex_options.no_char8) ? char_type : cxx() ? char8_type : c_stdc_version > 201710 ? uchar_type : char_type;
     Expr* e = mk(ExprKind::Str, array(elem, i64(lx_.strings[t.str].size()) + 1), loc);
     e->ival = t.str;
     return udl_suffix(e, loc);

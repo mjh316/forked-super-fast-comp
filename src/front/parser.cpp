@@ -324,6 +324,15 @@ static Vec<Token> marker_call(Token at, u32 mark, const Vec<Token>& args, bool a
 
 static void place_vector_size(Vec<Token>& t, usize from, usize& w, usize i, Token at, const Vec<Token>& b, u32 mark) {
     Vec<Token> ins = marker_call(at, mark, b);
+    // (More attributes can follow this one before the declarator ends.)
+    static const u32 attr = interner().intern("__attribute__"), attr2 = interner().intern("__attribute");
+    while (i + 1 < t.size() && t[i].kind == Tok::Ident && (t[i].sym == attr || t[i].sym == attr2) && t[i + 1].kind == Tok::LParen) {
+        int d = 0;
+        for (++i; i < t.size(); ++i)
+            if (t[i].kind == Tok::LParen) ++d;
+            else if (t[i].kind == Tok::RParen && --d == 0) break;
+        ++i;
+    }
     bool after_declarator = w > from && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack)
         && i < t.size()
         && (t[i].kind == Tok::Semi || t[i].kind == Tok::Assign || t[i].kind == Tok::Comma || t[i].kind == Tok::RParen);

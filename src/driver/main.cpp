@@ -859,6 +859,7 @@ Options parse_args(int argc, char** argv) {
     bool level_given = false;
     bool ssp_given = false;
     i64 cxx_year = 0;
+    int char8 = -1;
     for (int i = 1; i < argc; ++i) {
         String a = argv[i];
         bool gnu = a.starts_with("-fdiagnostics-color=");
@@ -923,7 +924,19 @@ Options parse_args(int argc, char** argv) {
             o.preprocess = o.deps = o.deps_only = true, o.user_deps = a == "-MM";
         else if (a.starts_with("-fdeps-file=")) o.p1689_file = a.substr(12);
         else if (a.starts_with("-fdeps-target=")) o.p1689_target = a.substr(14);
-        else if (a == "-fmodules-ts" || a.starts_with("-fdeps-format=") || a.starts_with("-fmodule-mapper="))
+        else if (a == "-fPIC" || a == "-fpic" || a == "-fPIE" || a == "-fpie" || a == "-fno-PIC" || a == "-fno-pic"
+                 || a == "-fno-PIE" || a == "-fno-pie") {
+            // (The code is the same, but headers ask for the macros: the last of these options counts.)
+            String v = a.starts_with("-fno-") ? "" : a[2] == 'P' ? "2" : "1";
+            o.predefs += "#undef __PIC__\n#undef __pic__\n#undef __PIE__\n#undef __pie__\n";
+            bool pie = a.ends_with("IE") || a.ends_with("ie");
+            for (const char* m : {"PIC", "pic", "PIE", "pie"})
+                if (!v.empty() && (pie || m[2] == 'C' || m[2] == 'c'))
+                    o.predefs += String("#define __") + m + "__ " + v + "\n";
+        } else if (a == "-fno-exceptions" || a == "-fexceptions") Ftl::lex_options.no_exceptions = a[2] == 'n';
+        else if (a == "-fchar8_t" || a == "-fno-char8_t") char8 = a == "-fchar8_t";
+        else if (a == "-fno-rtti" || a == "-frtti") Ftl::lex_options.no_rtti = a[2] == 'n';
+        else if (a == "-fmodules-ts" || a == "-fmodule-only" || a.starts_with("-fdeps-format=") || a.starts_with("-fmodule-mapper="))
             continue;
         else if (Ftl::target_os_macos && a == "-arch" && i + 1 < argc) {
             if (StringView(argv[++i]) != "arm64")
@@ -1282,7 +1295,9 @@ Options parse_args(int argc, char** argv) {
     if (cxx_year) {
         if (Ftl::sanitize.checks) Ftl::sanitize.cxx20_shift = cxx_year >= 2020;
         Ftl::diag_set_cxx_std(cxx_year), o.cxx26 = cxx_year >= 2026;
+        if (char8 < 0) char8 = cxx_year >= 2020;
     }
+    Ftl::lex_options.no_char8 = char8 == 0;
     if (o.contracts_on == Options::Tri::Off || (o.contracts_on == Options::Tri::Default && !o.cxx26)) o.contracts = 0;
     for (usize k = 0; k < o.inputs.size(); ++k)
         if (const char* in = o.inputs[k]; in[0] == '-' && !in[1] && o.input_langs[k] == Options::Lang::ByExtension) {

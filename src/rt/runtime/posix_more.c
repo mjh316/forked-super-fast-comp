@@ -380,6 +380,14 @@ typedef struct {
   unsigned long re_nsub;
   int __cflags, __pad;
 } regex_t;
+// Whether a bound of the interval whose text starts at p is over RE_DUP_MAX.
+static int __ftl_re_big_dup(const char* p) {
+  for (long v = 0; (*p >= '0' && *p <= '9') || *p == ','; p++) {
+    v = *p == ',' ? 0 : v * 10 + (*p - '0');
+    if (v > 32767) return 1;
+  }
+  return 0;
+}
 static char* __ftl_re_posix(const char* p, int cf, int* err) {
   char* o = (char*)malloc(strlen(p) * 6 + 8);
   char* q = o;
@@ -387,6 +395,11 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
   for (; *p; p++) {
     int c = (unsigned char)*p, st = 0, was = quant;
     quant = 0;
+    if ((ere ? c == '{' && !start : c == '\\' && p[1] == '{') && __ftl_re_big_dup(p + (ere ? 1 : 2))) {
+      *err = 15;
+      free(o);
+      return 0;
+    }
     if (c == '[') {
       *q++ = '[';
       p++;
@@ -394,10 +407,15 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
         *q++ = *p++;
         if (nl) { *q++ = '\\'; *q++ = 'n'; }
       }
-      if (*p == ']') { *q++ = '\\'; *q++ = *p++; }
+      int range = 0;   // 1: after an element, 2: after its '-', 3: after a whole range
+      if (*p == ']') { *q++ = '\\'; *q++ = *p++; range = 1; }
       for (;; p++) {
         if (!*p) { *err = 7; free(o); return 0; }
         if (*p == ']') break;
+        if (*p == '-' && range && range != 2 && p[1] && p[1] != ']') {
+          if (range == 3) { *err = 11; free(o); return 0; }
+          range = 2;
+        } else range = *p == '[' && p[1] == ':' ? 0 : range == 2 ? 3 : 1;
         if (*p == '[' && (p[1] == ':' || p[1] == '.' || p[1] == '=')) {
           const char* e = p + 2;
           while (*e && !(e[0] == p[1] && e[1] == ']')) e++;
@@ -416,7 +434,7 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
       int k = (unsigned char)*++p;
       if (!k) { *err = 5; free(o); return 0; }
       if (!ere && strchr("(){}|+?", k)) { *q++ = (char)k; st = k == '(' || k == '|'; }
-      else if (k == '<' || k == '>') { *q++ = '\\'; *q++ = (char)k; }
+      else if (k == '<' || k == '>' || k == '`' || k == '\'') { *q++ = '\\'; *q++ = (char)k; }
       else if ((k >= '1' && k <= '9') || strchr("wWsSbB", k)) {
         *q++ = '\\', *q++ = (char)k;
         if (k <= '9' && p[1] >= '0' && p[1] <= '9') memcpy(q, "(?:)", 4), q += 4;
@@ -1002,3 +1020,21 @@ void __ftl_progname_init(void) {
   char* s = strrchr(program_invocation_name, '/');
   program_invocation_short_name = s ? s + 1 : program_invocation_name;
 }
+struct mallinfo2 { unsigned long arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
+struct mallinfo { int arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
+struct mallinfo2 mallinfo2(void) {   // (the calling thread's live bytes: the one figure the allocator keeps)
+  struct mallinfo2 m = {0};
+  m.arena = m.uordblks = __ftl_mem_live > 0 ? (unsigned long)__ftl_mem_live : 0;
+  return m;
+}
+struct mallinfo mallinfo(void) {
+  struct mallinfo m = {0};
+  m.arena = m.uordblks = (int)mallinfo2().uordblks;
+  return m;
+}
+// Executables have no unwind tables: a backtrace has no frames.
+int backtrace(void** buf, int n) { (void)buf; (void)n; return 0; }
+char** backtrace_symbols(void* const* buf, int n) { (void)buf; return (char**)calloc(n > 0 ? (unsigned long)n : 1, sizeof(char*)); }
+void backtrace_symbols_fd(void* const* buf, int n, int fd) { (void)buf; (void)n; (void)fd; }
+struct dirent64 { unsigned long d_ino; long d_off; unsigned short d_reclen; unsigned char d_type; char d_name[256]; };
+struct dirent64* readdir64(DIR* d) { return (struct dirent64*)readdir(d); }
