@@ -993,6 +993,7 @@ long sysconf(int name) {
     }
     case 0: return 2097152;
     case 69: case 70: return 1024;
+    case 173: return -1;   // (no limit: errno stays as it was)
     case 180: return 64;
     case 83: case 84: {
       cpu_set_t set;
