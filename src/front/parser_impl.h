@@ -5348,6 +5348,7 @@ class Parser {
     bool empty_conflict(StructDef* sd, Type* t, u32 o);
     Type* packed_bit_unit(Type* t, u64 bit_pos, u32 w);
     bool overload_set_value(const Expr* e) const;
+    bool desig_after(Type* ty, const Expr* a, const Expr* b);
     struct NormNode {
         u8 kind;
         u32 atom;
