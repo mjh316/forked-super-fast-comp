@@ -1708,6 +1708,7 @@ class Parser {
     Type* member_fn_type(Func* f, Type* cls);
     Func* member_fn_overload_for(Expr* e, Type* to);
     Expr* resolve_member_fn_pointer(Expr* e, Type* to);
+    Func* static_overload_for(const Expr* e, Type* fty);
     struct MfpSet {
         Type* cls;
         Vec<Func*> all;
