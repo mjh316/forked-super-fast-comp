@@ -5750,7 +5750,9 @@ Type* Parser::char_string_instance(TemplateDef* td, const Vec<TArg>& args) {
     if (!td->runtime || args.empty() || !args[0].ty || args[0].ty->kind != TypeKind::Char) return nullptr;
     if (args.size() >= 2 && (!args[1].ty || !char_traits_of_char(args[1].ty))) return nullptr;
     if (interner().name(td->name) != "__ftl_ustring_view") return nullptr;
-    return typedef_named(interner().intern("string_view"));
+    // (the library's: a namespace such as boost::core has a string_view of its own)
+    const Entry* e = lookup_q(-2, interner().intern("string_view"));
+    return e && e->kind == EntryKind::Type ? static_cast<Type*>(e->p) : nullptr;
 }
 
 void Parser::instance_now(TemplateDef* td, const Vec<TArg>& args, const String& key, Type* st) {
