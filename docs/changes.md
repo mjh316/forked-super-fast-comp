@@ -2,8 +2,10 @@
 
 ## Unreleased (this fork)
 
-- Fixes for the open issues of rysana-os/ftlc up to 77: wrong code (8, 57), valid C and C++ that was rejected, missing
-  headers and macros, diagnostics, and slow code (56, 69, 70, 71). `tests/issues` has a case for each by its number.
+- Fixes for most of the issues open in rysana-os/ftlc on 2026-12-26: wrong code (8, 57), valid C and C++ that was
+  rejected, missing headers and macros, diagnostics, and slow code (2, 56, 69, 70, 71). `tests/issues` and
+  `tests/driver.sh` name their cases by issue. Not covered: what only arm64 or macOS shows (3, 4, 59, parts of 60, 72
+  and 77), and 34 (intended).
 - Boost (Hana, MultiIndex, JSON, Beast, Multiprecision, Xpressive) and range-v3 build.
 - Several files that spell out the same class, enumeration or template share it, as the one-definition rule allows.
 - `alignas` on a bit-field, designators out of declaration order in C++, and a constant expression whose function ends
