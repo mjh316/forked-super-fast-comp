@@ -394,10 +394,15 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
         *q++ = *p++;
         if (nl) { *q++ = '\\'; *q++ = 'n'; }
       }
-      if (*p == ']') { *q++ = '\\'; *q++ = *p++; }
+      int range = 0;   // 1: after an element, 2: after its '-', 3: after a whole range
+      if (*p == ']') { *q++ = '\\'; *q++ = *p++; range = 1; }
       for (;; p++) {
         if (!*p) { *err = 7; free(o); return 0; }
         if (*p == ']') break;
+        if (*p == '-' && range && range != 2 && p[1] && p[1] != ']') {
+          if (range == 3) { *err = 11; free(o); return 0; }
+          range = 2;
+        } else range = *p == '[' && p[1] == ':' ? 0 : range == 2 ? 3 : 1;
         if (*p == '[' && (p[1] == ':' || p[1] == '.' || p[1] == '=')) {
           const char* e = p + 2;
           while (*e && !(e[0] == p[1] && e[1] == ']')) e++;
@@ -416,7 +421,7 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
       int k = (unsigned char)*++p;
       if (!k) { *err = 5; free(o); return 0; }
       if (!ere && strchr("(){}|+?", k)) { *q++ = (char)k; st = k == '(' || k == '|'; }
-      else if (k == '<' || k == '>') { *q++ = '\\'; *q++ = (char)k; }
+      else if (k == '<' || k == '>' || k == '`' || k == '\'') { *q++ = '\\'; *q++ = (char)k; }
       else if ((k >= '1' && k <= '9') || strchr("wWsSbB", k)) {
         *q++ = '\\', *q++ = (char)k;
         if (k <= '9' && p[1] >= '0' && p[1] <= '9') memcpy(q, "(?:)", 4), q += 4;
