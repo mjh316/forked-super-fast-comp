@@ -2569,7 +2569,8 @@ static void mark_reachable(Module& m, const Vec<Vec<Function*>>& callees, const 
         f->reachable = f == m.main || f->name == "__ftl_exit"
             || (!target_start_hook.empty() && f->name == target_start_hook)
             || (stack_protector && (f->name == "__stack_chk_fail" || f->name == "__ftl_ssp_init"))
-            || (!m.main && !f->is_runtime && !(f->attrs & FnAttr::Internal));
+            || (!m.main && !f->is_runtime && !(f->attrs & FnAttr::Internal))
+            || !f->section.empty();
         if (f->reachable) work.push_back(f);
     }
     auto visit = [&](Function* g) {
@@ -2582,6 +2583,7 @@ static void mark_reachable(Module& m, const Vec<Vec<Function*>>& callees, const 
     while (!work.empty()) {
         Function* f = take_back(work);
         for (Function* g : f->fnptr_table) visit(g);
+        if (f->alias_of) visit(f->alias_of);
         if (auto it = pos.find(f); it != pos.end()) {
             for (Function* g : callees[it->second]) visit(g);
         } else {

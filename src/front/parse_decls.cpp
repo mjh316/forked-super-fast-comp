@@ -5018,6 +5018,9 @@ void Parser::file_scope_asm() {
     };
     String name, code;
     Vec<u32>& code_lines = af.lines;
+    Vec<String> code_secs;
+    String text_sec = ".text", prev_text_sec = ".text";
+    Vec<String> pushed_sec;
     Vec<Pair<String, usize>> block_labels;
     usize refs_from = 0;
     Vec<u8> bytes;
@@ -5161,6 +5164,7 @@ void Parser::file_scope_asm() {
         af.indirect |= (l.starts_with("call") || l.starts_with("jmp")) && l.contains('*');
         code += l, code += '\n';
         code_lines.push_back(loc.line);
+        code_secs.push_back(text_sec);
     };
     auto data_label = [&](const String& l) {
         if (!name.empty() && bytes.empty() && visible(l)) {
@@ -5186,7 +5190,12 @@ void Parser::file_scope_asm() {
     };
     auto set_section = [&](Sec s) {
         flush();
-        prev = sec, sec = s, unset_as = Unset, tls = false;
+        prev = sec, prev_text_sec = text_sec, sec = s, unset_as = Unset, tls = false;
+    };
+    auto section_name = [](StringView sn) {
+        String n(sn);
+        if (n.size() >= 2 && n.front() == '"' && n.back() == '"') n = n.substr(1, n.size() - 2);
+        return n;
     };
     StringView all(text);
     for (usize counted = 0; !all.empty();) {
@@ -5229,6 +5238,7 @@ void Parser::file_scope_asm() {
         dir_name = dir;
         if (dir == ".text") {
             set_section(Text);
+            text_sec = ".text";
             continue;
         }
         if (dir == ".data" || dir == ".rodata" || dir == ".bss") {
@@ -5236,7 +5246,10 @@ void Parser::file_scope_asm() {
             continue;
         }
         if (dir == ".section" || dir == ".pushsection") {
-            if (dir == ".pushsection") pushed.push_back(sec);
+            if (dir == ".pushsection") {
+                pushed.push_back(sec);
+                pushed_sec.push_back(text_sec);
+            }
             StringView sn = trim(arg.substr(0, arg.find(',')));
             usize quote = arg.find('"');
             StringView flags = quote != StringView::npos ? arg.substr(quote) : StringView();
@@ -5256,13 +5269,20 @@ void Parser::file_scope_asm() {
                                 || (sn == ".discard" && !defines_label(all.substr(0, all.find(".popsection"))))
                             ? Skip
                         : sn.starts_with(".text") || flags.contains('x') ? Text : Data);
+            if (sec == Text) {
+                String n = section_name(sn);
+                text_sec = n.starts_with(".text") ? String(".text") : std::move(n);
+            }
             tls = sn.starts_with(".tdata") || sn.starts_with(".tbss") || flags.contains('T');
             continue;
         }
         if (dir == ".previous" || dir == ".popsection") {
             Sec to = dir == ".previous" ? prev : pushed.empty() ? Text : pushed.back();
+            String to_name = dir == ".previous" ? prev_text_sec : pushed_sec.empty() ? String(".text") : pushed_sec.back();
             if (dir == ".popsection" && !pushed.empty()) pushed.pop_back();
+            if (dir == ".popsection" && !pushed_sec.empty()) pushed_sec.pop_back();
             set_section(to);
+            text_sec = std::move(to_name);
             continue;
         }
         if (dir == ".ftl_assembly_file" || dir == ".global" || dir == ".globl" || dir == ".type" || dir == ".size"
@@ -5386,32 +5406,69 @@ void Parser::file_scope_asm() {
     if (code_lines.empty()) return;
     if constexpr (!target_is_x64)
         fatal(loc, "file-scope asm functions for target {} are not supported by FTLC yet", target_name());
-    String out;
-    Vec<Pair<String, usize>> labels;
-    usize code_align = 1, failed = 0;
-    if (String err = assemble_att(code, out, &af.ext, &labels, &code_align, &failed); !err.empty())
-        fatal(SrcLoc{code_lines[min(failed, code_lines.size() - 1)], 1},
-              "cannot assemble this file-scope asm: {}", err);
-    out += "\x0F\x0B";
-    lx_.strings.push_back(std::move(out));
-    af.code = lx_.strings.size() - 1;
-    af.host = arena().make<Func>();
-    af.host->name = interner().intern("__ftl_asm_code" + std::to_string(file));
-    af.host->ty = func(void_type, {}, false);
-    af.host->loc = loc;
-    prog_.funcs.push_back(af.host);
-    if (code_align > 16) prog_.fn_align[af.host] = u32(code_align);
-    for (const auto& [l, pos] : labels)
-        if (visible(l)) {
-            u32 s = interner().intern(l);
-            auto [it, fresh] = asm_funcs_.try_emplace(s, file, pos);
-            bool weak = weaks.contains(l);
-            if (!fresh && !weak) {
-                if (!asm_weak_.erase(s)) fatal(loc, "file-scope asm: multiple definition of '{}'", l);
-                it->second = {file, pos};
-            }
-            if (fresh && weak) asm_weak_.insert(s);
+    auto named_exec = [](const String& s) {
+        return !s.empty() && s != ".text" && !StringView(s).starts_with(".text.");
+    };
+    usize line_i = 0;
+    StringView rest(code);
+    Vec<u32> all_lines = code_lines;
+    bool first_blob = true;
+    while (line_i < all_lines.size()) {
+        String sec = line_i < code_secs.size() ? code_secs[line_i] : String(".text");
+        String blob;
+        Vec<u32> blob_lines;
+        bool indirect = false;
+        while (line_i < all_lines.size()) {
+            String s2 = line_i < code_secs.size() ? code_secs[line_i] : String(".text");
+            if (s2 != sec) break;
+            usize nl = rest.find('\n');
+            StringView one = nl == StringView::npos ? rest : rest.substr(0, nl);
+            blob += one, blob += '\n';
+            blob_lines.push_back(all_lines[line_i]);
+            indirect |= (one.starts_with("call") || one.starts_with("jmp")) && one.contains('*');
+            rest = nl == StringView::npos ? StringView() : rest.substr(nl + 1);
+            ++line_i;
         }
+        if (blob.empty()) continue;
+        usize idx = first_blob ? file : asm_files_.size();
+        if (!first_blob) asm_files_.emplace_back().loc = loc;
+        first_blob = false;
+        AsmFile& out_af = asm_files_[idx];
+        out_af.lines = std::move(blob_lines);
+        out_af.indirect = indirect;
+        out_af.section = named_exec(sec) ? sec : String();
+        String out;
+        Vec<Pair<String, usize>> labels;
+        usize code_align = 1, failed = 0;
+        if (String err = assemble_att(blob, out, &out_af.ext, &labels, &code_align, &failed); !err.empty())
+            fatal(SrcLoc{out_af.lines[min(failed, out_af.lines.size() - 1)], 1},
+                  "cannot assemble this file-scope asm: {}", err);
+        out += "\x0F\x0B";
+        lx_.strings.push_back(std::move(out));
+        out_af.code = lx_.strings.size() - 1;
+        out_af.host = arena().make<Func>();
+        out_af.host->name = interner().intern("__ftl_asm_code" + std::to_string(idx));
+        out_af.host->ty = func(void_type, {}, false);
+        out_af.host->loc = loc;
+        if (!out_af.section.empty()) {
+            out_af.host->asm_section = interner().intern(out_af.section) + 1;
+            out_af.host->attrs |= FnAttr::Internal;
+            out_af.host->referenced = true;
+        }
+        prog_.funcs.push_back(out_af.host);
+        if (code_align > 16) prog_.fn_align[out_af.host] = u32(code_align);
+        for (const auto& [l, pos] : labels)
+            if (visible(l)) {
+                u32 s = interner().intern(l);
+                auto [it, fresh] = asm_funcs_.try_emplace(s, idx, pos);
+                bool weak = weaks.contains(l);
+                if (!fresh && !weak) {
+                    if (!asm_weak_.erase(s)) fatal(loc, "file-scope asm: multiple definition of '{}'", l);
+                    it->second = {idx, pos};
+                }
+                if (fresh && weak) asm_weak_.insert(s);
+            }
+    }
 }
 
 bool Parser::import_std() {

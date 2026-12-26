@@ -928,9 +928,14 @@ void Parser::define_asm_functions() {
                 }
         lx_.strings.emplace_back("\xE9\0\0\0\0", 5);
         usize s = lx_.strings.size() - 1;
+        AsmFile& src = asm_files_[it->second.first];
         prog_.asm_refs[i64(s)].push_back(
-            {asm_files_[it->second.first].host, nullptr, i64(it->second.second), 1, 'j'});
+            {src.host, nullptr, i64(it->second.second), 1, 'j'});
         f->body = asm_defined_body(f, s);
+        if (!src.section.empty()) {
+            f->asm_alias = src.host;
+            f->asm_alias_off = u32(it->second.second);
+        }
     }
 }
 

@@ -706,6 +706,9 @@ struct Func {
     Func* sole_user = nullptr;
     Type* first_class = nullptr;
     Func* link = nullptr;
+    Func* asm_alias = nullptr;
+    u32 asm_alias_off = 0;
+    u32 asm_section = 0;
     Func* next_overload = nullptr;
     TemplateDef* inst_of = nullptr;
     Type* cls = nullptr;

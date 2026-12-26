@@ -315,11 +315,14 @@ static void place_sections(LowerShared& sh, const Vec<Pair<Var*, u32>>& bounds) 
                                                      : g.size >= 32 ? 32 : g.size >= 16 ? 16 : g.size >= 8 ? 8 : 1;
         u32 al = max<u32>(v->ty->align, v->align ? v->align : by_size);
         if (first) {
+            sh.mod.named_syms.push_back({g.name, 0, v->id, g.size});
             obj.name = "__start_" + String(interner().name(s));
+            obj.section = String(interner().name(s));
             obj.align = al;
             continue;
         }
         u32 at = (obj.size + al - 1) / al * al;
+        sh.mod.named_syms.push_back({g.name, at, it->second, g.size});
         obj.data.resize(at, 0);
         obj.data.insert(obj.data.end(), g.data.begin(), g.data.end());
         obj.size = at + g.size;
@@ -383,6 +386,11 @@ class Lowerer {
             gl.tls = g->tls;
             gl.lazy_guard = g->lazy_guard;
             gl.readonly = g->ro_image && !g->tls && !g->lazy_guard && !has_mutable(g->ty);
+            for (auto [v, s] : prog.section_vars)
+                if (v == g) {
+                    gl.section = String(interner().name(s));
+                    break;
+                }
             mod.lazy_guards |= g->lazy_guard;
             for (auto& r : g->relocs) {
                 if (r.target && r.target->weak_undef) [[unlikely]] {
@@ -697,6 +705,8 @@ class Lowerer {
             irf->dispatch_targets =
                 u16(std::min<usize>(0xffff, f->body->clist()[0]->clist().size()));
         irf->always_inline = f->always_inline;
+        if (f->asm_section) irf->section = String(interner().name(f->asm_section - 1));
+        irf->alias_off = f->asm_alias_off;
         irf->avx512_target = (f->attrs & FnAttr::Avx512) != 0;
         irf->raises_isa = (f->attrs & FnAttr::RaisesIsa) != 0;
         irf->no_popcnt = (f->attrs & FnAttr::NoPopcnt) != 0;
@@ -729,6 +739,7 @@ class Lowerer {
             return n->irf;
         }
         Function* irf = make_ir_function(f);
+        if (f->asm_alias) irf->alias_of = func_of(f->asm_alias);
         std::unique_lock<Mutex> lock(sh_.mu);
         if (auto* n = static_cast<const LowerShared::Node*>(slot.load(std::memory_order_relaxed))) {
             lock.unlock();

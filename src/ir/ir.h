@@ -412,6 +412,9 @@ struct Function {
     void* code = nullptr;
     void* memo = nullptr;
     i64 text_pos = -1, table_pos = -1;
+    Function* alias_of = nullptr;
+    u32 alias_off = 0;
+    String section;
     u64 written_params = ~u64{0};
     u64 target_isa = 0;
     u64 low_isa = 0;
@@ -742,6 +745,7 @@ struct Global {
     bool tls = false;
     bool lazy_guard = false;
     bool readonly = false;
+    String section;
     struct Reloc {
         u32 offset;
         i32 string_index;
@@ -769,6 +773,13 @@ struct Module {
     Vec<Function*> funcs;
     Unique<UnorderedMap<const Function*, Vec<AsmFix>>> asm_fixes;
     Vec<Global> globals;
+    struct NamedSym {
+        String name;
+        i64 offset = 0;
+        i32 global = -1;
+        u32 size = 0;
+    };
+    Vec<NamedSym> named_syms;
     Vec<String> strings;
     Vec<u8> written_globals;
     Vec<u8> address_taken_globals;
