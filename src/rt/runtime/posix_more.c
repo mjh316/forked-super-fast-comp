@@ -993,6 +993,8 @@ char** __ftl_main_envp(void) {
 }
 char* program_invocation_name;
 char* program_invocation_short_name;
+struct dirent64 { unsigned long d_ino; long d_off; unsigned short d_reclen; unsigned char d_type; char d_name[256]; };
+struct dirent64* readdir64(DIR* d) { return (struct dirent64*)readdir(d); }
 void __ftl_progname_init(void) {
   if (program_invocation_short_name) return;
   long argc;
