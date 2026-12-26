@@ -684,6 +684,8 @@ class Parser {
     u32 stmt_expr_depth_ = 0;
     UnorderedMap<Func*, Function<void()>> late_lambdas_;
     UnorderedMap<Func*, Vec<Pair<u32, TArg>>> lambda_dflt_bindings_;
+    UnorderedMap<Func*, Vec<Pair<u32, Entry>>> lambda_dflt_names_;
+    void outer_local_names(Vec<Pair<u32, Entry>>& out);
     Vec<Type*> poly_classes_;
     usize poly_unit_start_ = 0;
     bool unit_member_defs_ = false;
@@ -1086,6 +1088,7 @@ class Parser {
     }
     void bind_template_param(u32 sym, const TArg& a);
     void bind_template_params(const Vec<Pair<u32, TArg>>& b);
+    static int bound_by_class(Type* cls, const Pair<u32, TArg>& b);
     static const TArg& arg_at(const Vec<TArg>& args, usize i) { return args[i]; }
     static const TArg& arg_at(const Vec<Pair<u32, TArg>>& args, usize i) { return args[i].second; }
     template <class A> static void pair_params(const Vec<TParamDef>& ps, const Vec<A>& args, Vec<Pair<u32, TArg>>& out) {
