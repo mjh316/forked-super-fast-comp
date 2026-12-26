@@ -881,6 +881,7 @@ Options parse_args(int argc, char** argv) {
         else if (takes_value(a)) ++i;
     }
     if (!raw_diagnostics) Ftl::Plugin::install_explainers();
+    String pic_macros;
     for (int i = 1; i < argc; ++i) {
         if (std::strncmp(argv[i], "--std=", 6) == 0) ++argv[i];
         if (argv[i][0] != '-') {
@@ -925,11 +926,11 @@ Options parse_args(int argc, char** argv) {
                  || a == "-fno-PIE" || a == "-fno-pie") {
             // (The code is the same, but headers ask for the macros: the last of these options counts.)
             String v = a.starts_with("-fno-") ? "" : a[2] == 'P' ? "2" : "1";
-            o.predefs += "#undef __PIC__\n#undef __pic__\n#undef __PIE__\n#undef __pie__\n";
+            pic_macros = "#undef __PIC__\n#undef __pic__\n#undef __PIE__\n#undef __pie__\n";
             bool pie = a.ends_with("IE") || a.ends_with("ie");
             for (const char* m : {"PIC", "pic", "PIE", "pie"})
                 if (!v.empty() && (pie || m[2] == 'C' || m[2] == 'c'))
-                    o.predefs += String("#define __") + m + "__ " + v + "\n";
+                    pic_macros += String("#define __") + m + "__ " + v + "\n";
         }
         else if (a.starts_with("-fdeps-file=")) o.p1689_file = a.substr(12);
         else if (a.starts_with("-fdeps-target=")) o.p1689_target = a.substr(14);
@@ -1299,6 +1300,7 @@ Options parse_args(int argc, char** argv) {
             if (!o.preprocess) usage("-x c or -x c++ is required when the input is standard input ('-')", nullptr);
             o.input_langs[k] = Options::Lang::C;
         }
+    o.predefs.insert(0, pic_macros);   // (-D and -U win, wherever they stand)
     if (!o.inputs.empty()) o.input = o.inputs[0];
     if (o.fix != Ftl::FixMode::Off) Ftl::diag_fix_set_mode(o.fix, o.inputs);
     if constexpr (Ftl::target_is_x64) {
