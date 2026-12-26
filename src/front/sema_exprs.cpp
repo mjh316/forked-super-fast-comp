@@ -753,7 +753,7 @@ void Parser::brace_narrowing(Expr* x, const Type* to) {
 __attribute__((noinline)) void Parser::brace_narrowing_check(Expr* x, const Type* to) {
     int n = ics_list_probe_ ? 0 : narrows(x, to);
     if (n && in_runtime() && !sfinae_) return;
-    if (n == 2 && !sfinae_ && to->size == 1 && to->kind != TypeKind::Bool && x->kind == ExprKind::Int && x->ival >= 0
+    if (n == 2 && !sfinae_ && !lex_options.strict_std && to->size == 1 && to->kind != TypeKind::Bool && x->kind == ExprKind::Int && x->ival >= 0
         && x->ival <= 255)
         n = 0;
     if (n && sfinae_) sfinae_fail_ = true;
