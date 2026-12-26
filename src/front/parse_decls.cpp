@@ -1369,7 +1369,7 @@ bool Parser::elaborated_template_id(usize k) const {
         if (t == Tok::Eof || t == Tok::Semi || t == Tok::LBrace) return false;
         p += t == Tok::LParen ? 1 : t == Tok::RParen ? -1 : 0;
         if (p <= 0 && (d += angle_nesting(t)) <= 0) {
-            if (d < 0) return false;
+            if (d < 0) return d == -1 && t == Tok::Shr && p <= 0;   // (the last template argument of another list)
             break;
         }
     }
