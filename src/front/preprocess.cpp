@@ -3662,6 +3662,7 @@ struct Preprocessor {
             else if (depth == 1 && (n == s_else || n == s_elif || n == s_elifdef || n == s_elifndef)) return 0;
         }
         for (k += 2; k < s.size() && s[k].kind != Tok::Eof && !s[k].line_start; ++k) {}
+        while (k + 1 < s.size() && s[k].kind == Tok::Hash && (s[k + 1].line_start || s[k + 1].kind == Tok::Eof)) ++k;
         if (k < s.size() && s[k].kind == Tok::Eof) guards[f] = s[nulls + 2].sym;
         return guards[f];
     }
