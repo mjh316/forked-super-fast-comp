@@ -953,7 +953,8 @@ bool Parser::list_fits_aggregate(Expr* a, Type* b) {
         }
         if (x->kind == ExprKind::InitList || in_runtime() || converts(x, ft)) continue;
         // Its first member can take x (brace elision): what the rest of the list initializes is not known here.
-        return !has_user_ctor(ft) && !ft->sd->polymorphic && !ft->sd->fields.empty();
+        complete_lazy(ft);
+        return !has_user_ctor(ft) && !ft->sd->polymorphic && !(ft->sd->fields.empty() && ft->sd->bases.empty());
     }
     return true;
 }
