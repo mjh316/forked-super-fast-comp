@@ -6,10 +6,10 @@ seed=$(realpath "$1"); cd "$(dirname "$0")/.."; top=$PWD
 export FTLC_NOCACHE=1
 flags="-std=c++23 -O3 -Wall -Wextra -Wno-unused-parameter"
 rm -rf build/gen build/rtmemo; mkdir -p build/gen build/rtmemo
-$seed -std=c++23 -O3 src/tools/mkembed.cpp -o build/mkembed; build/mkembed src build/gen
-$seed -std=c++23 -O3 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage
+"$seed" -std=c++23 -O3 src/tools/mkembed.cpp -o build/mkembed; build/mkembed src build/gen
+"$seed" -std=c++23 -O3 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage
 build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
-$seed $flags -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage1
+"$seed" $flags -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage1
 n=0
 for f in src/tools/train/*.c src/tools/train/*.cpp; do for o in -O0 -O3; do
     n=$((n + 1)); mkdir -p "build/rtmemo/$n"
