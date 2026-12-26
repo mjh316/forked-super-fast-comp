@@ -384,8 +384,12 @@ Type* Parser::ordering_type(int k) {
     return ordering_types_[k];
 }
 
-bool Parser::is_ordering_name(const Token& t) const {
+bool Parser::is_ordering_name(const Token& t, int ns) const {
     if (t.kind != Tok::Ident) return false;
+    if (t.sym == S_strong_ordering || t.sym == S_weak_ordering || t.sym == S_partial_ordering) {
+        if (ns == qual_std) return true;
+        if (ns >= 0) return !lookup_in(u32(ns), t.sym);
+    }
     if (!spec_name(t.sym)) {
         need_decl(t.sym);
         return false;
@@ -4083,7 +4087,7 @@ Expr* Parser::primary_full() {
     usize qual_start = pos_;
     int qns = skip_qualifiers(pre_qualified ? pre_ns : qual_none);
     if (pos_ == qual_start && is(Tok::ColonColon)) next();
-    if (cxx() && peek(1).kind == Tok::LParen && is_ordering_name(peek())) {
+    if (cxx() && peek(1).kind == Tok::LParen && is_ordering_name(peek(), qns)) {
         Type* ot = ordering_named(interner().name(peek().sym));
         next();
         next();
@@ -4092,9 +4096,9 @@ Expr* Parser::primary_full() {
         return cast(rvalue(x), ot);
     }
     if (cxx() && peek(1).kind == Tok::ColonColon && peek(2).kind == Tok::Ident) {
-        Type* ot = is_ordering_name(peek()) ? ordering_named(interner().name(peek().sym)) : nullptr;
+        Type* ot = is_ordering_name(peek(), qns) ? ordering_named(interner().name(peek().sym)) : nullptr;
         if (!ot && peek().kind == Tok::Ident)
-            if (Type* a = typedef_named(peek().sym); a && ordering_kind(a) >= 0) ot = a;
+            if (Type* a = qns >= 0 ? nullptr : typedef_named(peek().sym); a && ordering_kind(a) >= 0) ot = a;
         if (ot) {
             StringView m = interner().name(peek(2).sym);
             pos_ += 3;
