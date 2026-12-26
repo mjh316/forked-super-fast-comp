@@ -760,6 +760,9 @@ __attribute__((noinline)) void Parser::brace_narrowing_check(Expr* x, const Type
     else if (n == 2)
         fatal(x->loc, "narrowing conversion of a constant from '{}' to '{}' in a braced initializer",
               Types::display(x->ty), Types::display(to));
+    else if (n == 1 && lex_options.strict_std && !bit_field_fits(x, to))
+        fatal(x->loc, "narrowing conversion from '{}' to '{}' in a braced initializer", Types::display(x->ty),
+              Types::display(to));
     else if (n == 1 && warn_on(Warn::Narrowing) && !bit_field_fits(x, to))
         warning(Warn::Narrowing, x->loc, "narrowing conversion from '{}' to '{}' in a braced initializer",
                 Types::display(x->ty), Types::display(to));
