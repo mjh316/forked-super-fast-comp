@@ -991,6 +991,7 @@ class Parser {
     bool tt_arg_fits(const TParamDef& p, TemplateDef* a);
     TemplateDef* ttp_placeholder(const TParamDef& p, usize index) const;
     TemplateDef* template_name_arg();
+    TemplateDef* function_wrapper_template(bool move_only);
     TemplateDef* member_template_arg();
     bool bind_ttp(Type* pat, Type* at, Vec<TArg>& out, TBound& bound);
     TemplateDef* alias_of_template(TemplateDef* a);

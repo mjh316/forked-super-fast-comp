@@ -369,6 +369,8 @@ struct Deduction {
                 }
             }
         }
+        if (p->tmpl->ttp_index >= 0 && ps.is_function_wrapper(a) && a->base)
+            if (TemplateDef* t = ps.function_wrapper_template(ps.move_only_wrappers_.contains(a->sd))) return view(t, {a->base});
         if (p->tmpl->ttp_index >= 0 && a->is_string()) {
             Vec<Type*> as;
             TemplateDef* t = nullptr;
@@ -452,6 +454,7 @@ struct Deduction {
     bool template_id(Type* p, Type* a) {
         if (usize i = usize(p->tmpl->ttp_index); p->tmpl->ttp_index >= 0 && i < out.size() && bound[i]
             && out[i].tt && out[i].tt->is_alias && !ps.alias_of_template(out[i].tt)
+            && out[i].tt != ps.function_wrapper_template(false) && out[i].tt != ps.function_wrapper_template(true)
             && std::ranges::all_of(p->params, [](Type* q) { return q && q->kind != TypeKind::Void; })) {
             Vec<TArg> as;
             for (Type* q : p->params) as.push_back(TArg{q});
@@ -476,7 +479,7 @@ struct Deduction {
             }
         if (!template_args(p, a, expands ? SIZE_MAX : p->params.size(), &tt, al, own)) return false;
         if (p->tmpl->ttp_index >= 0) {
-            if (a->kind == TypeKind::Struct && !a->is_string()) {
+            if (a->kind == TypeKind::Struct && !a->is_string() && !ps.is_function_wrapper(a)) {
                 grow(usize(p->tmpl->ttp_index));
                 if (!ps.bind_ttp(p, a, out, bound)) return false;
             } else if (!bind_tt(p->tmpl, tt)) {
