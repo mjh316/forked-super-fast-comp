@@ -1029,6 +1029,11 @@ DeclSpec Parser::decl_spec_impl(Type* base) {
                     dep |= (toks_[at - 1].kind == Tok::Lt || toks_[at - 1].kind == Tok::Comma)
                         && (peek(close).kind == Tok::Gt || peek(close).kind == Tok::Shr)
                         && peek(close + 1).kind == Tok::ColonColon;
+                    // As a template argument, or as all that an alias means, it must not pass for void.
+                    if (!dep && !in_runtime() && (toks_[at - 1].kind == Tok::Lt || toks_[at - 1].kind == Tok::Comma || toks_[at - 1].kind == Tok::Assign))
+                        for (usize j = at + 2; j + 1 < pos_ && !dep; ++j)
+                            if (const Entry* v = toks_[j].kind == Tok::Ident ? lookup(toks_[j].sym) : nullptr)
+                                dep = v->kind == EntryKind::Type && is_dependent(static_cast<Type*>(v->p));
                     if (dep || (is(Tok::ColonColon) && peek(1).kind == Tok::Ident)) {
                         while (is(Tok::ColonColon) && peek(1).kind == Tok::Ident) pos_ += 2;
                         base = dep_type();
