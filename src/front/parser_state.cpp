@@ -506,7 +506,8 @@ int Parser::qual_chain_slow(usize k, usize* end, int ns) const {
     }
     while (peek(k).kind == Tok::Ident && peek(k + 1).kind == Tok::ColonColon) {
         u32 s = peek(k).sym;
-        if (s == S_std
+        const Entry* own_std = s == S_std && ns > 0 ? lookup_in(u32(ns), s, false) : nullptr;
+        if ((s == S_std && !(own_std && own_std->kind == EntryKind::Namespace && !own_std->rt))
             || (is_ident(S_npos, k + 2) &&
                 peek(k + 3).kind != Tok::LParen && !own_npos(k, ns))) {
             if (ns < 0) ns = -2;
