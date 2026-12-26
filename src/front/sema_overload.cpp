@@ -2654,7 +2654,8 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
     }
     if (auto it = lambda_dflt_names_.find(f); it != lambda_dflt_names_.end()) {
         push_scope();
-        for (const auto& [sym, e] : it->second) declare(sym, e.kind, e.p, e.value, {});
+        for (const auto& [sym, e] : it->second)
+            if (const Entry* x = lookup(sym); !x || x->depth != depth() || x->p != e.p) declare(sym, e.kind, e.p, e.value, {});
         pop_names = true;
     }
     if (lex || !keep) cur_class_ = lex, this_var_ = nullptr;

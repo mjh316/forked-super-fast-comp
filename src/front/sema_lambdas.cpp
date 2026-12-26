@@ -527,12 +527,15 @@ void Parser::outer_local_names(Vec<Pair<u32, Entry>>& out) {
     for (u32 d = max<u32>(floor_, 1); d <= depth(); ++d)
         for (u32 sym : scopes_[d])
             if (const Entry* e = lookup(sym);
-                e && e->depth == d
+                e && any_of(out, [&](const auto& o) { return o.first == sym && o.second.p == e->p; })) {
+                // (a class and a variable can share the name)
+            } else if (e && e->depth == d
                 && (e->kind != EntryKind::Var || static_cast<Var*>(e->p)->global
                     || static_cast<Var*>(e->p)->const_init))
                 out.push_back({sym, *e});
             else if (e && e->depth == d && !constexpr_image_of_.empty())
-                if (auto it = constexpr_image_of_.find(static_cast<Var*>(e->p)); it != constexpr_image_of_.end()) {
+                if (auto it = constexpr_image_of_.find(static_cast<Var*>(e->p)); it != constexpr_image_of_.end()
+                    && none_of(out, [&](const auto& o) { return o.first == sym && o.second.p == it->second; })) {
                     Entry x = *e;
                     x.p = it->second;
                     out.push_back({sym, x});
@@ -1121,6 +1124,8 @@ Func* Parser::instantiate_generic_lambda(Type* cls, Vec<Expr*>& args, SrcLoc loc
     g->inst[key] = f;
     if (self_ty) lambda_self_tys_[f] = self_ty;
     if (!by_type) g->inst[sig] = f;
+    if (!g->outer_names.empty() && any_of(params, [](const Var* p) { return p->dflt_pos != 0; }))
+        lambda_dflt_names_[f] = g->outer_names;
     if (!tb.empty() || !g->outer_bindings.empty())
         if (any_of(params, [](const Var* p) { return p->dflt_pos != 0; })) {
             Vec<Pair<u32, TArg>> b = g->outer_bindings;
