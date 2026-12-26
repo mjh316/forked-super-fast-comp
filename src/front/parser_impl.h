@@ -1023,6 +1023,7 @@ class Parser {
     UnorderedMap<Type*, Pair<Type*, TemplateDef*>> nested_pending_;
     UnorderedMap<usize, TemplateDef*> nested_inline_defs_;
     bool defer_nested_body(Type* st, u32 name, bool packed);
+    const void* replaced_class_ = nullptr;
     bool lazy_member_skip(StructDef* sd);
     struct LazySkip {
         u32 name = 0;
@@ -3019,7 +3020,7 @@ class Parser {
     bool class_redefined(Type* st, SrcLoc loc);
     void skip_class_body();
     bool unit_defines_tag(u32 name);
-    bool tu_unit_defines_same(u32 name, usize pos);
+    bool tu_unit_defines_same(u32 name, usize pos, bool any = false);
     struct TuEnum {
         u32 key;
         Type* t;

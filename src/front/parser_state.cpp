@@ -1023,6 +1023,7 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         && !(view_filter_ && stack.back().kind == EntryKind::EnumConst && view_hides(stack.back().p, true)
              && in_tu_main(loc.line ? loc : peek().loc()))
         && !(!cxx() && !in_runtime() && kind == EntryKind::Type && value != 1 && c_tag_entry(stack.back()))
+        && !(replaced_class_ && stack.back().p == replaced_class_)
         && !member_shadow && !no_conflict && !(kind == EntryKind::Var && foreign_outer_auto(stack.back()))
         && !(cxx() && kind == EntryKind::Var && stack.back().kind == EntryKind::Var && depth() > 0
              && sym == sym_placeholder_))
