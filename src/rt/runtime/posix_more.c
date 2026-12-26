@@ -983,6 +983,10 @@ void __builtin_ftl_vprefetch(const void* p, long hint) {}
 #endif
 int __ftl_main_argc(void) { long n; __ftl_main_argv_n(&n); return (int)n; }
 char** __ftl_main_argv(void) { long n; return __ftl_main_argv_n(&n); }
+// Executables have no unwind tables: a backtrace has no frames.
+int backtrace(void** buf, int n) { (void)buf; (void)n; return 0; }
+char** backtrace_symbols(void* const* buf, int n) { (void)buf; return (char**)calloc(n > 0 ? (unsigned long)n : 1, sizeof(char*)); }
+void backtrace_symbols_fd(void* const* buf, int n, int fd) { (void)buf; (void)n; (void)fd; }
 char** __ftl_main_envp(void) {
 #if __SIZEOF_POINTER__ == 4
   long n;
