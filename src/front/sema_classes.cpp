@@ -6791,6 +6791,16 @@ Expr* Parser::destroy(Expr* obj, bool is_virtual_call) {
     return call_func(d, args, obj->loc);
 }
 
+// Whether cls or a class around it binds the template parameter b: -1 no, 0 to the same argument, 1 to another one.
+int Parser::bound_by_class(Type* cls, const Pair<u32, TArg>& b) {
+    const auto& [sym, a] = b;
+    for (Type* k = cls; k && k->is_struct() && k->sd; k = k->sd->outer)
+        for (const auto& [s, c] : k->sd->bindings)
+            if (s == sym)
+                return c.ty != a.ty || c.value != a.value || c.obj != a.obj || c.fn != a.fn || c.tt != a.tt ? 1 : 0;
+    return -1;
+}
+
 void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
     Type* saved_class = cur_class_;
     cur_class_ = cls;
@@ -6809,17 +6819,10 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
     }
     Func* saved_label_fn = enter_body(f, params);
     enter_class_scope(cls);
-    auto bound_by_class = [&](usize i) {
-        const auto& [sym, a] = f->lazy->bindings[i];
-        for (Type* k = cls; k && k->is_struct() && k->sd; k = k->sd->outer)
-            for (const auto& [s, c] : k->sd->bindings)
-                if (s == sym)
-                    return c.ty != a.ty || c.value != a.value || c.obj != a.obj || c.fn != a.fn || c.tt != a.tt ? 1 : 0;
-        return -1;
-    };
     bool rebind = false;
     for (usize i = 0, nb = f->lazy ? f->lazy->bindings.size() : 0; i < nb; ++i)
-        if (int k = bound_by_class(i); k > 0 || (k < 0 && !cls->sd->bases.empty())) {
+        // The parameters of a member template hide the class's members, which enter_class_scope declared after them.
+        if (int k = bound_by_class(cls, f->lazy->bindings[i]); k > 0 || (k < 0 && (f->tmpl_inst || !cls->sd->bases.empty()))) {
             u32 sym = f->lazy->bindings[i].first;
             Vec<Type*> bs;
             if (k > 0 || !f->tmpl_inst)

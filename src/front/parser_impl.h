@@ -1086,6 +1086,7 @@ class Parser {
     }
     void bind_template_param(u32 sym, const TArg& a);
     void bind_template_params(const Vec<Pair<u32, TArg>>& b);
+    static int bound_by_class(Type* cls, const Pair<u32, TArg>& b);
     static const TArg& arg_at(const Vec<TArg>& args, usize i) { return args[i]; }
     static const TArg& arg_at(const Vec<Pair<u32, TArg>>& args, usize i) { return args[i].second; }
     template <class A> static void pair_params(const Vec<TParamDef>& ps, const Vec<A>& args, Vec<Pair<u32, TArg>>& out) {
