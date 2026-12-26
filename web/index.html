@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>FTLC in the browser</title>
+<meta name="claude:search" content="A C and C++ playground that runs the FTLC compiler as WebAssembly inside the page. Type a program, pick optimization, arguments and standard input, then compile and run it with no server. A code editor beside a results pane, white with ultramarine. Similar to an online compiler or Compiler Explorer.">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono&family=Spectral:wght@500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--soft:light-dark(#5d5f6b,#a3a6ba);--pane:light-dark(#f1f2f6,#171929);--line:light-dark(#c9ccd8,#363a55);--key:light-dark(#1d2bd8,#97a1ff);--on:light-dark(#fff,#0d0e18);--red:light-dark(#b3141f,#ff8d8d);--green:light-dark(#17692f,#83d998);--violet:light-dark(#7a1fa0,#dc9cf5)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;padding:24px max(4vw,16px) 40px;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+main,header{max-width:1240px;margin:auto}
+h1{font:500 clamp(30px,4.5vw,44px)/1.05 Spectral,Georgia,serif;margin:0 0 6px}
+header p{margin:0 0 18px;color:var(--soft);max-width:68ch}
+#bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:14px}
+label{display:grid;gap:3px;font-size:13px;color:var(--soft)}
+select,input,textarea,button{font:16px Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 11px;min-height:44px}
+button{background:var(--key);border-color:var(--key);color:var(--on);font-weight:600;padding-inline:20px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+#stop{background:none;color:var(--key)}
+:focus-visible{outline:3px solid var(--key);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
+main>div{display:flex;flex-direction:column;gap:12px}
+textarea,pre{font:14px/1.5 "JetBrains Mono",ui-monospace,monospace;font-variant-ligatures:none}
+#code{height:clamp(320px,62vh,720px);font-size:16px;resize:vertical;white-space:pre;overflow:auto;background:var(--pane);tab-size:4}
+#stdin{height:76px;resize:vertical;font-size:16px}
+#args{width:100%}
+pre{margin:0;flex:1;min-height:260px;max-height:80vh;overflow:auto;background:var(--pane);border-radius:6px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+#status{font-size:14px;min-height:21px;color:var(--soft)}
+progress{width:100%;accent-color:var(--key)}
+.b{font-weight:700}.d{opacity:.65}.c31{color:var(--red)}.c32{color:var(--green)}.c34{color:var(--key)}.c35{color:var(--violet)}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}#code{height:46vh}}
+</style></head><body>
+<header><h1>FTLC in the browser</h1>
+<p>The compiler is running in this page as WebAssembly. Nothing you type is sent anywhere.</p>
+<div id="bar">
+<label>Example<select id="example"></select></label>
+<label>Language<select id="lang"><option value="cpp">C++23</option><option value="c">C23</option></select></label>
+<label>Optimize<select id="opt"><option>-O3</option><option>-O0</option></select></label>
+<button id="run" disabled>Compile and run</button><button id="stop" disabled>Stop</button>
+</div></header>
+<main><div><textarea id="code" aria-label="Source code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+<label>Standard input<textarea id="stdin" spellcheck="false"></textarea></label>
+<label>Program arguments<input id="args" spellcheck="false" autocomplete="off"></label></div>
+<div><div id="status" role="status">Loading the compiler</div><progress id="load" max="1" value="0"></progress><pre id="out" tabindex="0" aria-label="Output"></pre></div></main>
+<script src="examples.js"></script>
+<script>{
+const $ = id => document.getElementById(id), fields = ['example', 'lang', 'opt', 'code', 'stdin', 'args'];
+const compilerSize = 22579657, outputLimit = 200000;
+let compiler, worker, cancel;
+
+$('example').innerHTML = examples.map((e, i) => `<option value="${i}">${e.name}</option>`).join('');
+const show = i => { const e = examples[i]; $('code').value = e.code; $('lang').value = e.lang; $('stdin').value = e.stdin ?? ''; $('args').value = e.args ?? ''; };
+const save = () => { try { localStorage.ftlc = JSON.stringify(Object.fromEntries(fields.map(f => [f, $(f).value]))); } catch {} };
+show(0);
+try { for (const [f, v] of Object.entries(JSON.parse(localStorage.ftlc))) if (fields.includes(f)) $(f).value = v; } catch {}
+$('example').onchange = () => { show($('example').value); save(); };
+addEventListener('input', save);
+
+// Output with the compiler's ANSI colours, always as text.
+let style = [], size = 0;
+function print(text) {
+  for (const [i, part] of text.split(/\x1b\[([\d;]*)m/).entries()) {
+    if (i % 2) { for (const c of part.split(';')) style = +c ? [...style, c === '1' ? 'b' : c === '2' ? 'd' : 'c' + c] : []; continue; }
+    if (!part) continue;
+    const s = document.createElement('span');
+    s.className = style.join(' '); s.textContent = part; $('out').append(s);
+  }
+}
+
+// One worker per job, so that Stop and a runaway program are always safe to kill.
+const job = message => new Promise((resolve, reject) => {
+  const text = { 1: new TextDecoder(), 2: new TextDecoder() }, w = worker = new Worker('worker.js');
+  const end = () => { w.terminate(); worker = null; };
+  cancel = why => { end(); reject(why); };
+  w.onerror = e => cancel(e.message || 'the worker could not start');
+  w.onmessage = ({ data }) => {
+    if (data.done) { end(); return resolve(data); }
+    print(text[data.fd].decode(data.bytes, { stream: true }));
+    if ((size += data.bytes.length) > outputLimit) cancel('stopped: more than 200 KB of output');
+  };
+  w.postMessage(message);
+});
+
+async function run() {
+  $('run').disabled = true; $('stop').disabled = false;
+  $('out').textContent = ''; style = []; size = 0;
+  const file = 'main.' + $('lang').value, ms = t => Math.max(1, Math.round(t)) + ' ms';
+  try {
+    $('status').textContent = 'Compiling';
+    const c = await job({ module: compiler, args: ['ftlc', file, $('opt').value, '-o', 'a.wasm'], env: { FTLC_NOCACHE: '1' },
+                          files: { [file]: $('code').value }, want: '/a.wasm' });
+    if (c.error) throw c.error;
+    if (c.code || !c.file) { $('status').textContent = `Did not compile (${ms(c.ms)})`; return; }
+    const built = `Compiled in ${ms(c.ms)} to ${Math.round(c.file.length / 1024)} KB`;
+    $('status').textContent = built + '. Running';
+    const r = await job({ module: await WebAssembly.compile(c.file), args: ['a.wasm', ...$('args').value.split(/\s+/).filter(Boolean)],
+                          stdin: $('stdin').value });
+    $('status').textContent = `${built}. ` + (r.error ? `Crashed: ${r.error}` : `Ran in ${ms(r.ms)}, exit code ${r.code}`);
+  } catch (e) { $('status').textContent = String(e); }
+  finally { $('run').disabled = false; $('stop').disabled = true; }
+}
+$('run').onclick = run;
+$('stop').onclick = () => cancel('Stopped');
+$('code').onkeydown = e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('run').disabled) run();
+};
+
+(async () => {
+  const reply = await fetch('ftlc.wasm');
+  if (!reply.ok) throw `HTTP ${reply.status}`;
+  const parts = [];
+  let got = 0;
+  for (const reader = reply.body.getReader();;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value); got += value.length;
+    $('load').value = got / compilerSize;
+    $('status').textContent = `Loading the compiler: ${(got / 1e6).toFixed(1)} of ${(compilerSize / 1e6).toFixed(1)} MB`;
+  }
+  compiler = await WebAssembly.compile(await new Blob(parts).arrayBuffer());
+  $('load').remove();
+  await run();
+})().catch(e => $('status').textContent = `The compiler did not load: ${e.message ?? e}`);
+}</script></body></html>
