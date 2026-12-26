@@ -659,7 +659,7 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
                     fatal(loc, "functions that differ only in their return type cannot be overloaded ('{}' and '{}')",
                           Types::display(f->ty->base), Types::display(ty->base));
                 set_defaults(f, params);
-                if (!force_global_) f->hidden_in = nullptr;
+                if (!force_global_ && f->hidden_in) f->hidden_in = nullptr, forget_lookup(name);
                 if (tu_main_lines_ && !in_runtime()) {
                     tu_funcs_.insert(f);
                     if (!in_tu_main(loc)) tu_hdr_redeclared_.insert(f);
@@ -715,6 +715,7 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
             while (*chain) used |= any && used_decl_funcs_.contains(*chain), chain = &(*chain)->next_overload;
             if (used) f->next_overload = static_cast<Func*>(e->p), const_cast<Entry*>(e)->p = f, forget_lookup(name);
             else *chain = f;
+            if (static_cast<Func*>(e->p)->hidden_in) forget_lookup(name);   // (no longer hidden, maybe)
         }
         if (cxx() && depth() == 0 && !in_runtime() && pos_ >= first_pass_end_)
             f->seq = ++decl_seq_;

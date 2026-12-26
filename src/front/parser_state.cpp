@@ -700,7 +700,7 @@ void Parser::ns_prefix_to(u32 n, String& s) const {
 const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const Entry* skip) const {
     const Entry* best = nullptr;
     int best_rank = 1 << 30;
-    bool left_out = false, take_unseen = st.size() < 2;
+    bool left_out = false, left_hidden = false, take_unseen = st.size() < 2, take_hidden = take_unseen;
 again:
     for (usize i = st.size(); i-- > 0;) {
         const Entry& x = st[i];
@@ -717,12 +717,12 @@ again:
             left_out = true;
             continue;
         }
-        if (x.kind == EntryKind::Func && !take_unseen && !x.rt && static_cast<Func*>(x.p)->hidden_in) {
+        if (x.kind == EntryKind::Func && !take_hidden && !x.rt && static_cast<Func*>(x.p)->hidden_in) {
             // (Friends defined in a class are found by argument-dependent lookup only.)
             bool only = true;
             for (const Func* f = static_cast<Func*>(x.p); f && only; f = f->next_overload) only = f->hidden_in;
             if (only) {
-                left_out = true;
+                left_hidden = true;
                 continue;
             }
         }
@@ -737,6 +737,10 @@ again:
             best = &x;
             best_rank = r;
         }
+    }
+    if (!best && left_hidden) {
+        take_hidden = true, left_hidden = left_out = false;
+        goto again;
     }
     if (!best && left_out) {
         take_unseen = true, left_out = false;

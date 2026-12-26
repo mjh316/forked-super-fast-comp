@@ -2921,8 +2921,8 @@ Type* Parser::class_body(Type* st, u32 name) {
                     if (deferred_rp && f) f->req_pos = u32(deferred_rp), deferred_constraints_[f] = {deferred_rp, params, 0, st};
                     declaration_attrs(f, member_from);
                     add_friend(sd, fname);
-                    if (prog_.funcs.size() > known) f->hidden_in = st;
-                    else if (f && f->hidden_in && f->hidden_in != st) f->hidden_in = nullptr;
+                    if (prog_.funcs.size() > known) f->hidden_in = st, forget_lookup(fname);
+                    else if (f && f->hidden_in && f->hidden_in != st) f->hidden_in = nullptr, forget_lookup(fname);
                     if (nx_at && prog_.funcs.size() > known) defer_nx(f, st, nx_at, params);
                     cur_ns_ = sv_ns;
                     force_global_ = sv;
