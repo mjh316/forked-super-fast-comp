@@ -8925,7 +8925,7 @@ bool Parser::attach_out_of_line(Func* f) {
             && (f->is_ctor || f->is_static || dtor || def_obj)
             && same_requires_tokens(f->req_pos, def_req, td, m);
         ok = ok && same_visible_params(f, fty);
-        if (ok) attach_lazy_body(f, params, b, is_inline);
+        if (ok) f->pack_syms = packs_of(fty), attach_lazy_body(f, params, b, is_inline);
         pop_scope();
         restore(s);
         if (ok) return true;
@@ -8996,7 +8996,7 @@ bool Parser::attach_nested_out_of_line(Func* f, Type* inst, const Vec<u32>& path
             && same_requires_tokens(f->req_pos, def_req, mt, m);
         ok = ok && same_visible_params(f, fty);
         pop_scope();
-        if (ok) attach_lazy_body(f, params, b, is_inline);
+        if (ok) f->pack_syms = packs_of(fty), attach_lazy_body(f, params, b, is_inline);
         pop_scope();
         restore(s);
         if (ok) return true;
@@ -11434,6 +11434,13 @@ bool Parser::declared_late(u32 sym, const Entry* e, bool probe) {
     if (pos_ >= first_pass_end_ || (soft_depth > 0 && !probe) || e->depth != 0 || e->rt || e->member || e->seq == 0) return false;
     u32 at = seq_at(pos_);
     if (at == UINT32_MAX || e->seq <= at) return false;
+    if (probe && e->kind == EntryKind::Var) {
+        // (one of an unrelated namespace, such as std's own, is not what the name would have found)
+        Vec<Entry> before;
+        for (const Entry& o : table_[sym])
+            if (o.depth == 0 && (o.rt ? ns_effective(o.ns) : o.seq <= at)) before.push_back(o);
+        return before.empty() || !lookup_ns(before, sym, nullptr);
+    }
     for (const Entry& o : table_[sym])
         if (o.depth == 0 && (o.seq <= at || o.rt)) return false;
     if (auto it = ended_names_.find(sym); it != ended_names_.end() && pos_ < tu_start_)
