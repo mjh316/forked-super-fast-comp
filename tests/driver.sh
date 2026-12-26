@@ -13,7 +13,7 @@ printf 'int main() { unsigned u = 5; int n{u}; return n - 5; }\n' > narrow.cpp
 "$cc" -fstrict-std narrow.cpp -o narrow 2> log; check 45-strict $? 1
 for h in bit charconv expected filesystem format ranges span ftl/sha256.h; do echo "#include <$h>"; done > inc.cpp
 echo 'int main() { return 0; }' >> inc.cpp
-"$cc" -std=c++23 -Winclude --color=never -fsyntax-only inc.cpp 2> log; check 66 "$(grep -c 'unused include' log)" 8
+"$cc" -std=c++23 -Winclude --color=never -fsyntax-only inc.cpp 2> log; check 66 "$(grep -c 'unused include <' log)" 8
 {
     printf '#include <cstddef>\n#include <string_view>\nstd::size_t caller(std::string_view s);\nint main() { return caller("ab") == 0; }\n'
     for i in $(seq 450); do echo "int pad$i(int x) { return x + $i; }"; done
