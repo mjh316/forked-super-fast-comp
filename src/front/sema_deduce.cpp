@@ -379,7 +379,7 @@ struct Deduction {
         if (a->kind == TypeKind::Dep && a->tmpl) {
             if (a->count != p->count) return false;
             *tt = a->tmpl;
-            bool ttps = p->tmpl->ttp_index >= 0 && a->tmpl->ttp_index >= 0 && !p->tmpl->ttp_pack;
+            bool ttps = p->tmpl->ttp_index >= 0 && !p->tmpl->ttp_pack;   // (what is left has defaults: ttp_kinds_fit)
             for (usize j = 0; j < a->params.size() && (!ttps || j < n); ++j) al.push_back({a->params[j]});
             return true;
         }
