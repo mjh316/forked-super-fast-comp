@@ -935,10 +935,12 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         && stack.back().ns == cur_ns_ && stack.back().kind == EntryKind::Template && !stack.back().rt
         && !static_cast<TemplateDef*>(stack.back().p)->is_class && static_cast<Type*>(p)->is_struct())
         return;
-    if (!cxx() && kind == EntryKind::Type && c_enum(static_cast<Type*>(p)) && !stack.empty()
+    if (!cxx() && kind == EntryKind::Type && (value == 0 || value == 1) && !stack.empty()
+        && (c_enum(static_cast<Type*>(p)) || (value == 1 && stack.back().kind == EntryKind::Type))
         && stack.back().depth == depth() && !stack.back().rt
         && (stack.back().kind == EntryKind::Var || stack.back().kind == EntryKind::EnumConst
-            || stack.back().kind == EntryKind::Func)) {
+            || stack.back().kind == EntryKind::Func
+            || (stack.back().kind == EntryKind::Type && !c_tag_entry(stack.back()) && !in_runtime()))) {
         Entry top = take_back(stack);
         declare_checked(sym, kind, p, value, loc);
         table_[sym].push_back(top);
@@ -991,6 +993,7 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         && !(class_body_depth_ == 0 && stack.back().member)
         && !(view_filter_ && stack.back().kind == EntryKind::EnumConst && view_hides(stack.back().p, true)
              && in_tu_main(loc.line ? loc : peek().loc()))
+        && !(!cxx() && !in_runtime() && kind == EntryKind::Type && value != 1 && c_tag_entry(stack.back()))
         && !member_shadow && !no_conflict && !(kind == EntryKind::Var && foreign_outer_auto(stack.back()))
         && !(cxx() && kind == EntryKind::Var && stack.back().kind == EntryKind::Var && depth() > 0
              && sym == sym_placeholder_))

@@ -1789,6 +1789,8 @@ Type* Parser::enum_spec(StructDef* owner) {
         type_lookup_ = true;
         Type* prior = typedef_named(name);
         type_lookup_ = false;
+        if (Entry* tag = c_enum_tag(name)) prior = static_cast<Type*>(tag->p);
+        else if (prior && !in_runtime() && !typedef_enum(prior)) prior = nullptr;
         if (prior) {
             enum_ty = prior;
         } else if (!in_runtime()) {
@@ -1798,8 +1800,8 @@ Type* Parser::enum_spec(StructDef* owner) {
             enums_[enum_ty].c_fwd_packed = packed;
         }
     } else if (!cxx() && name && !fixed && !in_runtime()) {
-        if (Type* prior = typedef_named(name); prior && enum_is(prior, &EnumDef::c_fwd) && !table_[name].empty()
-            && table_[name].back().depth == depth())
+        if (Entry* tag = c_enum_tag(name); tag && enum_is(static_cast<Type*>(tag->p), &EnumDef::c_fwd) && tag->depth == depth())
+            if (Type* prior = static_cast<Type*>(tag->p))
             c_forward = prior, packed |= enum_is(prior, &EnumDef::c_fwd_packed);
     }
     bool same_as_prev = false;
@@ -2038,7 +2040,10 @@ Type* Parser::enum_spec(StructDef* owner) {
     type_lookup_ = true;
     Type* named = name ? typedef_named(name) : nullptr;
     type_lookup_ = false;
-    if (c_forward && named == enum_ty) table_[name].back().value = 1;
+    Entry* tag = !cxx() && name && !in_runtime() ? c_enum_tag(name) : nullptr;
+    if (tag && (tag->depth == depth() || !defined)) named = static_cast<Type*>(tag->p);
+    else if (!cxx() && !in_runtime() && named != enum_ty) named = nullptr;
+    if (c_forward && named == enum_ty && tag) tag->value = 1;
     if (name && !qual && named != enum_ty) {
         if (!cxx()) c_enum_tags_[name] = enum_ty;
         declare(name, EntryKind::Type, enum_ty, !cxx() && defined, name_at);
@@ -6158,7 +6163,7 @@ void Parser::top_level() {
                 else if (n == "char32_t") ty = char32_type;
                 else if (n == "wchar_t") ty = wchar_type;
             }
-            declare(name, EntryKind::Type, typedef_type(ty), c_decl_const_ ? Entry::c_const_typedef : 0, dloc);
+            declare(name, EntryKind::Type, typedef_type(ty), c_decl_const_ ? Entry::c_const_typedef : c_typedef_value(ty), dloc);
         } else if (ty->kind == TypeKind::Func) {
             bool cv = ty->fn_const || (cxx() && last_vol_qual_);
             if ((cv || ty->mref) && !in_runtime())
