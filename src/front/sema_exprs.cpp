@@ -1902,19 +1902,28 @@ Expr* Parser::call_member_template(const Vec<TemplateDef*>& tds, const Vec<TArg>
 }
 
 Expr* Parser::static_member_template_ref(const Vec<TemplateDef*>& tds, const Vec<TArg>& bound, SrcLoc loc) {
+    Vec<Func*> alts;
     for (TemplateDef* td : tds) {
         bool pack = !td->params.empty() && td->params.back().is_pack;
         if (!td->is_static || (bound.size() > td->params.size() && !pack)) continue;
+        if (tds.size() == 1 && bound.size() < td->params.size() && !td->params[bound.size()].dflt_pos
+            && !td->params[bound.size()].is_pack) {   // the type it is converted to gives the rest
+            Expr* r = template_ref({td}, loc);
+            template_ref_args_[r->fn] = bound;
+            return r;
+        }
         Vec<TArg> targs = bound;
         Func* fi = nullptr;
         auto inst = [&] {
             if (targs.size() < td->params.size() || pack) targs = template_args(td, targs);
-            return (fi = instantiate_func(td, targs)) != nullptr;
+            return (!td->constraints() || check_constraints(td, targs)) && (fi = instantiate_func(td, targs)) != nullptr;
         };
-        if (tds.size() > 1 ? !softly(inst) : !inst()) continue;
-        return fn_ref(fi, loc);
+        if (tds.size() > 1 ? softly(inst) : inst()) alts.push_back(fi);
     }
-    return nullptr;
+    if (alts.empty()) return nullptr;
+    Expr* r = fn_ref(alts[0], loc);
+    if (alts.size() > 1) overload_refs_[r] = std::move(alts);
+    return r;
 }
 
 bool Parser::c_declares_const(usize k, bool spec_const) const {
