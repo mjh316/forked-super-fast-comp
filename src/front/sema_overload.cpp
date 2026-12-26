@@ -1430,7 +1430,7 @@ ConvSeq Parser::conv_seq(Func* f, Type* p, Expr* a, bool is_this, bool std_only,
                         s.second = q2.rank;
                         s.second_qual = q2.qual && !q2.ref;
                         if (q2.derived_to_base && !q2.mem_ptr) s.derived_to_base = true, s.from = q2.from, s.to = q2.to;
-                        s.to_void_ptr = q2.to_void_ptr;
+                        s.to_void_ptr = q2.to_void_ptr, s.ptr_to_bool = q2.ptr_to_bool;
                     }
                 }
                 if (s.user && byref && s.user->ty->base->kind == TypeKind::Ref && !s.user->ty->base->rref
@@ -1997,7 +1997,9 @@ int Parser::compare_ics(const ConvSeq& x, const ConvSeq& y) {
                            : !y.user && x.to && y.to && x.to->is_struct() && (x.to == y.to || same_type(x.to, y.to));
         if (!same) return 0;
         if (x.second != y.second) return x.second < y.second ? 1 : -1;
-        if (x.user && x.second_qual != y.second_qual && x.derived_to_base == y.derived_to_base && x.to_void_ptr == y.to_void_ptr)
+        if (x.user && x.ptr_to_bool != y.ptr_to_bool) return x.ptr_to_bool ? -1 : 1;
+        if (x.user && x.second_qual != y.second_qual && x.to_void_ptr == y.to_void_ptr && x.derived_to_base == y.derived_to_base
+            && (!x.derived_to_base || (x.to && y.to && x.to->sd == y.to->sd)))
             return x.second_qual ? -1 : 1;
         if (x.derived_to_base && y.derived_to_base && x.to && y.to && x.to->sd != y.to->sd)
             if (int o = is_base_of(y.to, x.to, nullptr) ? 1 : is_base_of(x.to, y.to, nullptr) ? -1 : 0) return o;
