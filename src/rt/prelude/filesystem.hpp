@@ -1078,8 +1078,19 @@ inline bool is_empty(const path& p, error_code& ec) {
   file_status s = status(p, ec);
   if (ec) return false;
   if (is_directory(s)) {
-    directory_iterator it(p, ec);
-    return !ec && it == directory_iterator();
+    DIR* d = ::opendir(p.c_str());
+    if (!d) {
+      __set_errno(ec);
+      return false;
+    }
+    bool empty = true;   // (one entry settles it: the rest is not read)
+    for (struct dirent* e; empty && (errno = 0, (e = ::readdir(d)));) {
+      const char* n = e->d_name;
+      empty = n[0] == '.' && (n[1] == 0 || (n[1] == '.' && n[2] == 0));
+    }
+    if (empty && errno) __set_errno(ec), empty = false;
+    ::closedir(d);
+    return empty;
   }
   return file_size(p, ec) == 0;
 }
