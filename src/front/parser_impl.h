@@ -1016,6 +1016,7 @@ class Parser {
     bool names_own_params(const TemplateDef* m, usize lt, usize end) const;
     bool heads_another_spec(const TemplateDef* m, usize q, const TemplateDef* own, const TemplateDef* ct);
     bool primary_args_written(const TemplateDef* def) const;
+    bool initializer_names_member(const StructDef* sd, const Field& f);
     UnorderedMap<Type*, Pair<Type*, TemplateDef*>> nested_pending_;
     bool lazy_member_skip(StructDef* sd);
     struct LazySkip {
