@@ -380,6 +380,21 @@ typedef struct {
   unsigned long re_nsub;
   int __cflags, __pad;
 } regex_t;
+// The error for the interval whose text starts at p, if a bound in it is over RE_DUP_MAX: the engine takes any.
+static int __ftl_re_big_dup(const char* p, int ere) {
+  long b[2] = {0, -1};
+  int k = 0, big = 0;
+  for (; (*p >= '0' && *p <= '9') || (*p == ',' && !k); p++)
+    if (*p == ',') k = 1;
+    else {
+      long v = (b[k] < 0 ? 0 : b[k]) * 10 + (*p - '0');
+      big |= v > 32767;
+      b[k] = v > 32767 ? 32768 : v;
+    }
+  if (!big && *p != ',') return 0;
+  if (ere ? *p == '}' : *p == '\\' && p[1] == '}') return b[1] >= 0 && b[0] > b[1] ? 10 : 15;
+  return strstr(p, ere ? "}" : "\\}") ? 10 : 9;
+}
 static char* __ftl_re_posix(const char* p, int cf, int* err) {
   char* o = (char*)malloc(strlen(p) * 6 + 8);
   char* q = o;
@@ -387,6 +402,10 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
   for (; *p; p++) {
     int c = (unsigned char)*p, st = 0, was = quant;
     quant = 0;
+    if (ere ? c == '{' && !start : c == '\\' && p[1] == '{') {
+      int e = !ere && start ? 13 : __ftl_re_big_dup(p + (ere ? 1 : 2), ere);
+      if (e) { *err = e; free(o); return 0; }
+    }
     if (c == '[') {
       *q++ = '[';
       p++;
