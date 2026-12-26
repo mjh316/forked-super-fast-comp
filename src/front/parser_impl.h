@@ -358,6 +358,8 @@ struct Entry {
     i64 value;
     u32 ns = 0;
     u32 seq = 0;
+    u32 unit = 0;   // with several units: the one that declared it, from 1 (0: not kept)
+    u32 read = 0;   // the header read it stands in, if any
 
     static constexpr i64 c_const_typedef = 2;
     Entry() = default;
@@ -1426,7 +1428,7 @@ class Parser {
     void note_tmpl_friends();
     bool var_template_decl(TemplateDef* td);
     bool member_var_template_def(TemplateDef* td);
-    bool earlier_unit_template(const TemplateDef* td) const;
+    bool earlier_unit_template(const TemplateDef* td);
     bool base_pack_pattern(Vec<Type*>& bases);
     Expr* var_template_ref(TemplateDef* td, SrcLoc loc);
     TemplateDef* member_var_template_ooc(TemplateDef* td, usize* init);
@@ -3044,6 +3046,11 @@ class Parser {
     bool reads_have(const Vec<u32>& reads, u32 read) const;
     bool unseen_exact(const void* p) const;
     bool view_hides(const void* p, bool enums = false) const;
+    bool unplaced_inst() const;
+    bool entry_unseen(const Entry& e) const;
+    bool matching_decl_ = false;
+    const Entry* lookup_prior(u32 sym, i64 ns = -1);
+    void declared_again(u32 sym, EntryKind kind, u32 ns, usize at);
     bool fn_hidden(Func* f) { return f->view_kept && fn_view_hides(f); }
     bool fn_view_hides(Func* f);
     static const void* ns_view_key(u64 id) { return reinterpret_cast<const void*>(uptr(id) * 2 + 1); }
