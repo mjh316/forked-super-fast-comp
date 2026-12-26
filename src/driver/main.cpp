@@ -921,6 +921,16 @@ Options parse_args(int argc, char** argv) {
         } else if (a == "-MP") o.dep_phony = true;
         else if (a == "-M" || a == "-MM")
             o.preprocess = o.deps = o.deps_only = true, o.user_deps = a == "-MM";
+        else if (a == "-fPIC" || a == "-fpic" || a == "-fPIE" || a == "-fpie" || a == "-fno-PIC" || a == "-fno-pic"
+                 || a == "-fno-PIE" || a == "-fno-pie") {
+            // (The code is the same, but headers ask for the macros: the last of these options counts.)
+            String v = a.starts_with("-fno-") ? "" : a[2] == 'P' ? "2" : "1";
+            o.predefs += "#undef __PIC__\n#undef __pic__\n#undef __PIE__\n#undef __pie__\n";
+            bool pie = a.ends_with("IE") || a.ends_with("ie");
+            for (const char* m : {"PIC", "pic", "PIE", "pie"})
+                if (!v.empty() && (pie || m[2] == 'C' || m[2] == 'c'))
+                    o.predefs += String("#define __") + m + "__ " + v + "\n";
+        }
         else if (a.starts_with("-fdeps-file=")) o.p1689_file = a.substr(12);
         else if (a.starts_with("-fdeps-target=")) o.p1689_target = a.substr(14);
         else if (a == "-fmodules-ts" || a.starts_with("-fdeps-format=") || a.starts_with("-fmodule-mapper="))
