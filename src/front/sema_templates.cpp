@@ -335,7 +335,10 @@ TemplateDef* Parser::parse_template_header() {
                     break;
                 if (k == Tok::LParen) ++pd;
                 else if (k == Tok::RParen) --pd;
-                else if (pd == 0 && (k != Tok::Lt || !lt_compares(pos_, td))) d += angle_nesting(k);
+                else if (pd == 0 && k == Tok::Shr && d == 1) {   // X<...>>: the second > ends this list
+                    close_angle();
+                    break;
+                } else if (pd == 0 && (k != Tok::Lt || !lt_compares(pos_, td))) d += angle_nesting(k);
                 if (k == Tok::Ellipsis && d == 0 && pd == 0) p.is_pack = pack_types_ = true;
                 next();
             }
@@ -4572,7 +4575,7 @@ Type* Parser::nttp_param_type(TemplateDef* td, const Vec<TArg>& given, usize i, 
     split_pos_ = SIZE_MAX;
     push_floor_scope();
     cur_ns_ = td->ns;
-    if (td->owner && td->owner->is_struct()) enter_class_scope_cached(td->owner, td);
+    if (td->owner && td->owner->is_struct()) enter_class_scope_cached(td->owner, td), cur_class_ = td->owner;
     else cur_class_ = body_class_ = nullptr;
     for (usize j = 0; j < i && j < given.size(); ++j) bind_template_param(td->params[j].sym, given[j]);
     pos_ = td->params[i].type_pos;
@@ -4885,6 +4888,11 @@ Type* Parser::instantiate_class(TemplateDef* td, Vec<TArg> args) {
                        || (!a.ty && !a.tt && !a.obj && a.vph == 2) || (a.tt && a.tt->ttp_index >= 0);
                });
     if (dep) {
+        if (args.size() < td->params.size() && in_pattern_ && !in_runtime() && !td->runtime && td->params[args.size()].dflt_pos
+            && !td->params.back().is_pack) {   // P<A> with a default is P<A, default>
+            Vec<TArg> full;
+            if (softly([&] { return (full = template_args(td, args)), true; }, true)) args = std::move(full);
+        }
         Type* t = dep_type();
         t->tmpl = td;
         for (const TArg& a : args) {

@@ -126,6 +126,8 @@ bool Parser::member_hides_base_type(const Entry* e, u32 sym) const {
 }
 
 bool Parser::member_hides_outer_name(const Entry* e, u32 sym) const {
+    if (e && e->rt && cxx() && !cur_class_ && body_class_ && body_class_->is_struct() && !in_runtime())
+        return class_member_named(body_class_, sym);
     if (!e || !cxx() || !cur_class_ || !cur_class_->is_struct()) return false;
     if (e->rt) return class_member_named(cur_class_, sym);
     if ((e->kind != EntryKind::Type && e->kind != EntryKind::Template) || e->depth != 0) return false;
@@ -200,11 +202,12 @@ bool Parser::is_type_start(usize k) const {
                 int q = qual_chain(k, &qe);
                 if (q == -2 && ranges_name(qe, &rlen)) return is_type_start(qe);
                 if (q == -2 && peek(qe).kind == Tok::Ident) {
+                    if (is_ordering_name(peek(qe), qual_std)) return true;
                     e = lookup_q(-2, peek(qe).sym);
                     if (e) return names_type(e);
                     if (nss_.size() <= 1) return is_type_start(qe);
                     StringView n = interner().name(peek(qe).sym);
-                    return builtin_int_typedef(n) || is_ordering_name(peek(qe))
+                    return builtin_int_typedef(n) || is_ordering_name(peek(qe), qual_std)
                         || (is_function_wrapper_name(n) && peek(qe + 1).kind == Tok::Lt)
                         || (n == "function" && peek(qe + 1).kind == Tok::Ident);
                 }
@@ -724,7 +727,7 @@ DeclSpec Parser::decl_spec_impl(Type* base) {
                     base = struct_spec();
                     continue;
                 }
-                if (!base && cxx() && is_ordering_name(t)) {
+                if (!base && cxx() && is_ordering_name(t, qual_ns)) {
                     base = ordering_named(n);
                     next();
                     continue;
@@ -1374,7 +1377,7 @@ bool Parser::elaborated_template_id(usize k) const {
         if (t == Tok::Eof || t == Tok::Semi || t == Tok::LBrace) return false;
         p += t == Tok::LParen ? 1 : t == Tok::RParen ? -1 : 0;
         if (p <= 0 && (d += angle_nesting(t)) <= 0) {
-            if (d < 0) return false;
+            if (d < 0) return d == -1 && t == Tok::Shr && p <= 0;   // (the last template argument of another list)
             break;
         }
     }
@@ -1382,6 +1385,34 @@ bool Parser::elaborated_template_id(usize k) const {
     if (t == Tok::Ident) return toks_[e].sym != S_final;
     return t == Tok::Star || t == Tok::Amp || t == Tok::AmpAmp || t == Tok::LParen || t == Tok::RParen
         || t == Tok::Comma || t == Tok::Gt;
+}
+
+// A class defined in a class template: an instance declares it, and defines it when something needs it complete.
+bool Parser::defer_nested_body(Type* st, u32 name, bool packed) {
+    StructDef* sd = st->sd;
+    Type* outer = sd->outer;
+    if (!cxx() || in_runtime() || !name || packed || sd->is_union || sd->complete || sd->lazy || in_pattern_ || fn_
+        || !outer || !outer->is_struct() || !outer->sd->tmpl || outer->sd->partial || outer->sd->tmpl->owner
+        || outer->sd->outer || outer->sd->complete || outer->sd->bindings.size() != outer->sd->tmpl->params.size())
+        return false;
+    usize open = pos_;
+    while (toks_[open].kind != Tok::LBrace) {
+        if (toks_[open].kind == Tok::Semi || toks_[open].kind == Tok::Eof) return false;
+        open = toks_[open].kind == Tok::LParen ? closer(open) + 1 : open + 1;
+    }
+    usize end = closer(open);
+    if (toks_[end].kind != Tok::RBrace || toks_[end + 1].kind != Tok::Semi) return false;
+    TemplateDef*& def = nested_inline_defs_[pos_];
+    if (!def) {
+        def = arena().make<TemplateDef>();
+        def->name = name, def->ns = outer->sd->tmpl->ns, def->params = outer->sd->tmpl->params;
+        def->pos = def->body_pos = pos_;
+        def->is_class = true;
+    }
+    sd->lazy = true;
+    nested_pending_[st] = {outer, def};
+    pos_ = end + 1;
+    return true;
 }
 
 Type* Parser::struct_spec() {
@@ -1586,6 +1617,7 @@ Type* Parser::struct_spec() {
         if (st->sd->complete && st->sd->def_pos && st->sd->def_pos >= user_start_ && !anon && class_redefined(st, name_at)) return st;
         st->sd->def_pos = u32(pos_), st->sd->def_unit = u32(tu_count_);
         if (cxx_td_key && cxx()) tags_.try_emplace(cxx_td_key, st);
+        if (defer_nested_body(st, name, packed || pragma_pack)) return st;
         packed_body_ = packed ? packed_attr : pragma_pack;
         class_body(st, name);
         for (;;) {
@@ -1794,6 +1826,8 @@ Type* Parser::enum_spec(StructDef* owner) {
         type_lookup_ = true;
         Type* prior = typedef_named(name);
         type_lookup_ = false;
+        if (Entry* tag = c_enum_tag(name)) prior = static_cast<Type*>(tag->p);
+        else if (prior && !in_runtime() && !typedef_enum(prior)) prior = nullptr;
         if (prior) {
             enum_ty = prior;
         } else if (!in_runtime()) {
@@ -1803,8 +1837,8 @@ Type* Parser::enum_spec(StructDef* owner) {
             enums_[enum_ty].c_fwd_packed = packed;
         }
     } else if (!cxx() && name && !fixed && !in_runtime()) {
-        if (Type* prior = typedef_named(name); prior && enum_is(prior, &EnumDef::c_fwd) && !table_[name].empty()
-            && table_[name].back().depth == depth())
+        if (Entry* tag = c_enum_tag(name); tag && enum_is(static_cast<Type*>(tag->p), &EnumDef::c_fwd) && tag->depth == depth())
+            if (Type* prior = static_cast<Type*>(tag->p))
             c_forward = prior, packed |= enum_is(prior, &EnumDef::c_fwd_packed);
     }
     bool same_as_prev = false;
@@ -2045,7 +2079,10 @@ Type* Parser::enum_spec(StructDef* owner) {
     type_lookup_ = true;
     Type* named = name ? typedef_named(name) : nullptr;
     type_lookup_ = false;
-    if (c_forward && named == enum_ty) table_[name].back().value = 1;
+    Entry* tag = !cxx() && name && !in_runtime() ? c_enum_tag(name) : nullptr;
+    if (tag && (tag->depth == depth() || !defined)) named = static_cast<Type*>(tag->p);
+    else if (!cxx() && !in_runtime() && named != enum_ty) named = nullptr;
+    if (c_forward && named == enum_ty && tag) tag->value = 1;
     if (name && !qual && named != enum_ty) {
         if (!cxx()) c_enum_tags_[name] = enum_ty;
         declare(name, EntryKind::Type, enum_ty, !cxx() && defined, name_at);
@@ -4292,7 +4329,11 @@ Type* Parser::declarator(Type* base, u32* name, Vec<Var*>* params, bool direct_i
             Type* saved_class = cur_class_;
             if (!cur_class_ && this_var_ && this_var_->ty->base == cls) cur_class_ = cls;
             Var* sv_xobj = explicit_this_;
-            ret = type_name();
+            {
+                // (The declarator-id names a namespace's function: its trailing return type is looked up there.)
+                Override in_ns(cur_ns_, cxx() && params && decl_ns_ >= 0 ? u32(decl_ns_) : cur_ns_);
+                ret = type_name();
+            }
             if (ret->cv && ret->is_scalar()) ret = Types::unqual(ret);
             explicit_this_ = sv_xobj;
             restore_quals();
@@ -6165,7 +6206,7 @@ void Parser::top_level() {
                 else if (n == "char32_t") ty = char32_type;
                 else if (n == "wchar_t") ty = wchar_type;
             }
-            declare(name, EntryKind::Type, typedef_type(ty), c_decl_const_ ? Entry::c_const_typedef : 0, dloc);
+            declare(name, EntryKind::Type, typedef_type(ty), c_decl_const_ ? Entry::c_const_typedef : c_typedef_value(ty), dloc);
         } else if (ty->kind == TypeKind::Func) {
             bool cv = ty->fn_const || (cxx() && last_vol_qual_);
             if ((cv || ty->mref) && !in_runtime())

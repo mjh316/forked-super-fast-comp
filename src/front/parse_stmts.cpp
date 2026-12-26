@@ -1812,7 +1812,7 @@ Stmt* Parser::local_decl() {
                 group->list().push_back(expr_stmt(pre, dloc));
             if (cxx() && ds.align > ty->align && ty->kind != TypeKind::Void && ty->kind != TypeKind::Func)
                 ty = aligned_type(ty, ds.align);
-            declare(name, EntryKind::Type, typedef_type(ty), c_const ? Entry::c_const_typedef : 0, dloc);
+            declare(name, EntryKind::Type, typedef_type(ty), c_const ? Entry::c_const_typedef : c_typedef_value(ty), dloc);
         } else if (ty->kind == TypeKind::Func) {
             if (!cxx() && is(Tok::LBrace)) fatal_unsupported(dloc, Unsupported::nested_functions);
             if (cxx() && is(Tok::LBrace) && !in_runtime()) [[unlikely]]
@@ -2868,6 +2868,7 @@ bool Parser::starts_decl() {
         usize k = paren_close(1) + 1;
         while (peek(k).kind == Tok::ColonColon && peek(k + 1).kind == Tok::Ident) k += 2;
         Tok a = peek(k).kind;
+        if (usize e = a == Tok::Lt ? angle_end(pos_ + k) : 0; e && toks_[e].kind == Tok::LParen) return false;   // a call
         return a == Tok::Ident || a == Tok::Star || a == Tok::Amp || a == Tok::AmpAmp || a == Tok::KwConst
             || a == Tok::ColonColon || (a == Tok::Lt && k > paren_close(1) + 1);
     }
@@ -2980,6 +2981,8 @@ bool Parser::starts_decl() {
                   && (a2 == Tok::Assign || a2 == Tok::LBrace || a2 == Tok::Semi || a2 == Tok::Comma || a2 == Tok::Colon
                       || a2 == Tok::LBrack || a2 == Tok::LParen))
                 && !(peek(k).kind == Tok::Star && (peek(k + 1).kind == Tok::Star || peek(k + 1).kind == Tok::KwConst))
+                && !(peek(k).kind == Tok::Star && (peek(k + 1).kind == Tok::Amp || peek(k + 1).kind == Tok::AmpAmp)
+                     && a2 == Tok::Ident && (peek(k + 3).kind == Tok::Colon || peek(k + 3).kind == Tok::Assign))
                 && !(peek(k + 1).kind == Tok::LParen && (peek(k + 2).kind == Tok::Star
                     || (peek(k + 2).kind == Tok::Ident && peek(k + 3).kind == Tok::ColonColon)) && [&] {
                        usize sv = pos_, end = pos_ + k;

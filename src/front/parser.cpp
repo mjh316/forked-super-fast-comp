@@ -705,7 +705,14 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
             }
         } else {
             bool prefix = leads_decl();
-            if (!prefix && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack) && one_of_several(after)) {
+            auto after_body = [&] {   // struct {...} x alignas(n): there is no declaration start to move it to
+                for (usize k = w; k > from; --k)
+                    if (Tok kd = t[k - 1].kind; kd == Tok::RBrace) return cxx;
+                    else if (kd == Tok::Semi || kd == Tok::LBrace || kd == Tok::Comma || kd == Tok::Assign) break;
+                return false;
+            };
+            if (!prefix && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack)
+                && (one_of_several(after) || after_body())) {
                 for (Token x : marker_call(at, sym_alignas_mark, arg, true)) {
                     if (x.sym == sym_alignas_mark) x.sym = sym_decl_align_mark;
                     t[w++] = x;
