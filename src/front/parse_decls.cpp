@@ -1380,6 +1380,7 @@ bool Parser::elaborated_template_id(usize k) const {
 }
 
 Type* Parser::struct_spec() {
+    Override replacing(replaced_class_, nullptr);
     bool is_union = is_ident(S_union);
     u32 pragma_pack = peek().suffix;
     SrcLoc loc = next().loc();
@@ -1494,7 +1495,7 @@ Type* Parser::struct_spec() {
     if (cxx() && !slot && !anon && tu_main_lines_ && !defines && depth() == 0 && !nested_outer_ && !in_runtime()
         && !in_tu_main(loc))
         if (auto prev = tu_prev_tags_.find(key); prev != tu_prev_tags_.end() && prev->second.pos != SIZE_MAX
-            && prev->second.t->sd->def_unit != tu_count_ && tu_unit_defines_same(name, prev->second.pos, true)) {
+            && prev->second.t->sd->def_unit != tu_count_ && tu_unit_defines_same(name, cur_ns_, prev->second.pos)) {
             slot = prev->second.t;
             declare(name, EntryKind::Type, slot, 0, loc);
         }
@@ -1532,7 +1533,7 @@ Type* Parser::struct_spec() {
                 slot = nullptr;
                 tu_distinct_tags_.insert(key);
             } else if (!slot && (def ? !prev->second.t->sd->complete
-                                     : prev->second.pos == SIZE_MAX || tu_unit_defines_same(name, prev->second.pos))) {
+                                     : prev->second.pos == SIZE_MAX || tu_unit_defines_same(name, cur_ns_, prev->second.pos))) {
                 slot = prev->second.t;
                 if (cxx()) declare(name, EntryKind::Type, slot, 0, loc);
                 tu_tag(key, slot, loc);
@@ -1571,7 +1572,7 @@ Type* Parser::struct_spec() {
         sd->shadows_lib = own_class
             || (cxx() && !anon && !in_runtime() && !cur_ns_ && !sd->outer && depth() == 0 && interner().name(name) == "string");
         sd->str_view = cxx() && in_runtime() && !cur_ns_ && !sd->outer && interner().name(name) == "string_view";
-        if (cxx() && !anon) declare(name, EntryKind::Type, slot, 0, loc), replaced_class_ = nullptr;
+        if (cxx() && !anon) declare(name, EntryKind::Type, slot, 0, loc);
         else if (anon_td_ >> 32 == pos_) sd->linkage_name = u32(anon_td_);
         if (cxx() && !anon && sd->outer && depth() == 0 && class_body_depth_ > 0)
             member_shadows_.push_back({name, slot});
@@ -1846,24 +1847,11 @@ Type* Parser::enum_spec(StructDef* owner) {
                 prior = nullptr;
         }
         u32 tkey = 0;
-        // Whether this unit defines name, if it does, as at pos.
-        auto later_same = [&](usize pos) {
-            for (usize i = pos_; i + 2 < toks_.size(); ++i) {
-                const Token& t = toks_[i];
-                if (t.kind == Tok::Eof || (t.kind == Tok::Ident && t.sym == sym_tu_end_)) break;
-                if (t.kind != Tok::KwEnum) continue;
-                usize k = i + 1 + (toks_[i + 1].kind == Tok::KwClass || toks_[i + 1].kind == Tok::KwStruct);
-                if (toks_[k].kind != Tok::Ident || toks_[k].sym != name) continue;
-                while (toks_[k].kind != Tok::LBrace && toks_[k].kind != Tok::Semi && toks_[k].kind != Tok::Eof) ++k;
-                if (toks_[k].kind == Tok::LBrace) return tu_first_difference(pos, i) == SIZE_MAX;
-            }
-            return true;
-        };
         if (tu_main_lines_ && !owner && depth() == 0 && class_body_depth_ == 0 && !in_runtime() && is(Tok::Semi) && !prior
             && !in_tu_main(name_at)) {
             auto prev = tu_prev_enums_.find(interner().intern(ns_prefix(cur_ns_) + String(interner().name(name))));
             if (prev != tu_prev_enums_.end() && enum_scope(prev->second.t) && prev->second.pos != SIZE_MAX
-                && later_same(prev->second.pos))
+                && tu_unit_defines_same(name, cur_ns_, prev->second.pos, 0, true))
                 prior = prev->second.t, declare(name, EntryKind::Type, prior, 0, name_at);
         }
         if (tu_main_lines_ && !owner && depth() == 0 && class_body_depth_ == 0 && !in_runtime() && is(Tok::LBrace) && !prior
@@ -6506,15 +6494,19 @@ void Parser::tu_redefinition(Func* f, bool is_inline, SrcLoc loc) {
     fatal(loc, "multiple definition of '{}'", sig);
 }
 
+bool Parser::same_word(usize a, usize b) const {
+    const Token &x = toks_[a], &y = toks_[b];
+    bool same = x.kind == y.kind && x.suffix == y.suffix;
+    if (same && (x.kind == Tok::StrLit || x.kind == Tok::PPNumber)) return lx_.strings[x.str] == lx_.strings[y.str];
+    if (same && (x.kind == Tok::Ident || x.kind == Tok::IntLit || x.kind == Tok::FloatLit || x.kind == Tok::CharLit))
+        return x.ival == y.ival;
+    return same;
+}
+
 usize Parser::tu_first_difference(usize a, usize b, bool to_semi) const {
     for (usize k = 0, depth = 0;; ++k) {
-        const Token &x = toks_[a + k], &y = toks_[b + k];
-        bool same = x.kind == y.kind && x.suffix == y.suffix;
-        if (same && (x.kind == Tok::StrLit || x.kind == Tok::PPNumber))
-            same = lx_.strings[x.str] == lx_.strings[y.str];
-        else if (same && (x.kind == Tok::Ident || x.kind == Tok::IntLit || x.kind == Tok::FloatLit || x.kind == Tok::CharLit))
-            same = x.ival == y.ival;
-        if (!same) return k;
+        const Token& x = toks_[a + k];
+        if (!same_word(a + k, b + k)) return k;
         if (x.kind == Tok::Eof || (to_semi && depth == 0 && x.kind == Tok::Semi)) return SIZE_MAX;
         if (x.kind == Tok::LBrace) ++depth;
         if (x.kind == Tok::RBrace && depth && --depth == 0) return SIZE_MAX;
@@ -6618,30 +6610,70 @@ bool Parser::class_redefined(Type* st, SrcLoc loc) {
 bool Parser::unit_defines_tag(u32 name) {
     if (!tu_unit_defs_built_) {
         tu_unit_defs_built_ = true;
+        Vec<String> in;   // the namespaces around token i
+        Vec<u32> outer;
+        for (u32 n = cur_ns_; n; n = nss_[n].parent) outer.push_back(n);
+        for (usize k = outer.size(); k-- > 0;) in.push_back(ns_prefix(outer[k]));
+        auto prefix = [&] { return in.empty() ? String() : in.back(); };
         for (usize i = pos_; i + 2 < toks_.size(); ++i) {
             const Token& t = toks_[i];
             if (t.kind == Tok::Eof || (t.kind == Tok::Ident && t.sym == sym_tu_end_)) break;
-            if (t.kind != Tok::KwStruct && t.kind != Tok::KwClass && !(t.kind == Tok::Ident && t.sym == S_union))
+            if (t.kind == Tok::KwNamespace) {
+                String s = prefix();
+                usize k = i + 1, names = 0;
+                for (; toks_[k].kind == Tok::Ident || toks_[k].kind == Tok::ColonColon; ++k)
+                    if (toks_[k].kind == Tok::Ident && !(toks_[k].sym == S_inline && toks_[k + 1].kind == Tok::Ident))
+                        s += String(interner().name(toks_[k].sym)) + "::", ++names;
+                if (toks_[k].kind == Tok::LBrace) in.push_back(names ? s : s + "(anonymous)::"), i = k;
                 continue;
-            if (toks_[i + 1].kind != Tok::Ident) continue;
-            usize k = i + 2;
+            }
+            if (t.kind == Tok::LBrace) {
+                if (i > 1 && toks_[i - 1].kind == Tok::StrLit && toks_[i - 2].kind == Tok::KwExtern) in.push_back(prefix());
+                else i = closer(i);
+                continue;
+            }
+            if (t.kind == Tok::RBrace && !in.empty()) in.pop_back();
+            bool is_enum = t.kind == Tok::KwEnum;
+            if (!is_enum && t.kind != Tok::KwStruct && t.kind != Tok::KwClass && !(t.kind == Tok::Ident && t.sym == S_union))
+                continue;
+            usize n = i + 1 + (is_enum && (toks_[i + 1].kind == Tok::KwClass || toks_[i + 1].kind == Tok::KwStruct));
+            if (toks_[n].kind != Tok::Ident) continue;
+            usize k = n + 1;
             if (toks_[k].kind == Tok::Ident && toks_[k].sym == S_final) ++k;
-            if (toks_[k].kind == Tok::LBrace || (toks_[k].kind == Tok::Colon && toks_[k + 1].kind != Tok::Colon))
-                tu_unit_defs_.push_back({toks_[i + 1].sym, k});
+            usize open = k;
+            if (toks_[k].kind == Tok::Colon && toks_[k + 1].kind != Tok::Colon)
+                while (toks_[open].kind != Tok::LBrace && toks_[open].kind != Tok::Semi && toks_[open].kind != Tok::Eof)
+                    open = toks_[open].kind == Tok::LParen ? closer(open) + 1 : open + 1;
+            if (toks_[open].kind == Tok::LBrace) tu_unit_defs_.push_back({toks_[n].sym, k, i, prefix(), is_enum});
+            i = n;
         }
     }
-    return any_of(tu_unit_defs_, [&](const Pair<u32, usize>& d) { return d.first == name; });
+    return any_of(tu_unit_defs_, [&](const UnitTag& d) { return d.name == name && !d.is_enum; });
 }
 
-// Whether what this unit defines as name is what stands at pos (any: one of its classes of that name in any namespace).
-bool Parser::tu_unit_defines_same(u32 name, usize pos, bool any) {
+// Whether what this unit defines as name in ns is what stands at pos (or it defines none). head: the class key there,
+// when it is a template, whose parameters must be the same too.
+bool Parser::tu_unit_defines_same(u32 name, u32 ns, usize pos, usize head, bool enums) {
     unit_defines_tag(name);
-    bool other = false;
-    for (auto& [sym, at] : tu_unit_defs_)
-        if (sym != name) continue;
-        else if (tu_first_difference(pos, at) != SIZE_MAX) other = true;
-        else if (any) return true;
-    return !other;
+    String in = ns_prefix(ns);
+    return none_of(tu_unit_defs_, [&](const UnitTag& d) {
+        return d.name == name && d.is_enum == enums && d.ns == in
+            && (tu_first_difference(pos, enums ? d.key_at : d.at) != SIZE_MAX || (head && !same_template_head(head, d.key_at)));
+    });
+}
+
+// Whether the templates whose class keys are at a and b have the same words before them, back to `template`.
+bool Parser::same_template_head(usize a, usize b) const {
+    for (int angle = 0, paren = 0; a > 0 && b > 0;) {
+        if (!same_word(--a, --b)) return false;
+        Tok k = toks_[a].kind;
+        paren += (k == Tok::RParen || k == Tok::RBrace) - (k == Tok::LParen || k == Tok::LBrace);
+        if (paren < 0) return false;
+        if (paren > 0) continue;
+        angle += (k == Tok::Gt) + 2 * (k == Tok::Shr) - (k == Tok::Lt);
+        if (k == Tok::KwTemplate && angle <= 0) return true;
+    }
+    return false;
 }
 
 bool Parser::weak_definition() const { return var_attrs_ && (var_attrs_->fn & FnAttr::Weak); }

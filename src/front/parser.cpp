@@ -1468,7 +1468,7 @@ void Parser::end_translation_unit() {
                 if (kept) st[i].p = kept, st[i].kind = EntryKind::Func;
                 else {
                     if (cxx() && st[i].kind != EntryKind::Func && st[i].kind != EntryKind::Namespace)
-                        ended_names_[sym].push_back(st[i]);
+                        ended_names_[u64(tu_count_) << 32 | sym].push_back(st[i]);
                     st.erase(st.begin() + i);
                 }
                 break;
@@ -1505,6 +1505,7 @@ void Parser::end_translation_unit() {
     tu_unit_defs_built_ = false;
     ++tu_count_;
     tu_start_ = pos_;
+    tu_starts_.push_back(pos_);
     for (usize k = 1; k < nss_.size(); ++k)
         if (nss_[k].sym == 0 && (!nss_[k].header || group_end)) {
             nss_[k].sym =

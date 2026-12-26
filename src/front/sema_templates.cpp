@@ -2355,9 +2355,13 @@ void Parser::template_decl(TemplateDef* pre) {
             u32 key = interner().intern(ns_prefix(td->ns) + String(interner().name(td->name)));
             auto prev = tu_prev_templates_.find(key);
             if (prev != tu_prev_templates_.end() && prev->second->pos < tu_start_
-                && prev->second->params.size() == td->params.size()
-                && (fwd ? tu_unit_defines_same(td->name, prev->second->pos + 2, true)
-                        : tu_first_difference(prev->second->pos, td->pos) == SIZE_MAX)) {
+                && std::ranges::equal(prev->second->params, td->params, [](const TParamDef& a, const TParamDef& b) {
+                       return a.is_type == b.is_type && a.is_pack == b.is_pack && a.is_template == b.is_template;
+                   })
+                && (fwd ? tu_unit_defines_same(td->name, td->ns, prev->second->pos + 2 + is_final_at(prev->second->pos + 2),
+                                               prev->second->pos)
+                        : same_template_head(prev->second->pos, td->pos)
+                              && tu_first_difference(prev->second->pos, td->pos) == SIZE_MAX)) {
                 declare(td->name, EntryKind::Template, prev->second, 0, loc);
                 return;
             }
@@ -11409,8 +11413,8 @@ bool Parser::declared_late(u32 sym, const Entry* e, bool probe) {
     if (at == UINT32_MAX || e->seq <= at) return false;
     for (const Entry& o : table_[sym])
         if (o.depth == 0 && (o.seq <= at || o.rt)) return false;
-    if (auto it = ended_names_.find(sym); it != ended_names_.end() && pos_ < tu_start_)
-        for (const Entry& o : it->second)   // (its own file declared it before)
+    if (const Vec<Entry>* own = ended_entries(sym))
+        for (const Entry& o : *own)   // (its own file declared it before)
             if (o.seq <= at) return false;
     return !pending(sym) && !runtime_.contains(interner().name(sym));
 }

@@ -1017,7 +1017,9 @@ class Parser {
     bool static_def_for(const TemplateDef* m, Type* inst);
     const void* replaced_class_ = nullptr;
     // The names that ended with an earlier file: its templates still find them when a later file instantiates them.
-    UnorderedMap<u32, Vec<Entry>> ended_names_;
+    UnorderedMap<u64, Vec<Entry>> ended_names_;   // (by unit << 32 | name)
+    Vec<usize> tu_starts_;
+    const Vec<Entry>* ended_entries(u32 sym) const;
     const Entry* ended_name(u32 sym, i64 ns = -1) const;
     UnorderedMap<u32, TemplateDef*> tu_prev_templates_;
     bool names_own_params(const TemplateDef* m, usize lt, usize end) const;
@@ -3018,7 +3020,10 @@ class Parser {
     bool class_redefined(Type* st, SrcLoc loc);
     void skip_class_body();
     bool unit_defines_tag(u32 name);
-    bool tu_unit_defines_same(u32 name, usize pos, bool any = false);
+    bool tu_unit_defines_same(u32 name, u32 ns, usize pos, usize head = 0, bool enums = false);
+    bool same_word(usize a, usize b) const;
+    bool is_final_at(usize k) const { return toks_[k].kind == Tok::Ident && toks_[k].sym == S_final; }
+    bool same_template_head(usize a, usize b) const;
     struct TuEnum {
         u32 key;
         Type* t;
@@ -3026,7 +3031,13 @@ class Parser {
     };
     Vec<TuEnum> tu_enums_;
     UnorderedMap<u32, TuTag> tu_prev_enums_;
-    Vec<Pair<u32, usize>> tu_unit_defs_;
+    struct UnitTag {
+        u32 name;
+        usize at, key_at;   // its body, and its class or enum key
+        String ns;
+        bool is_enum;
+    };
+    Vec<UnitTag> tu_unit_defs_;
     struct PolyBase {
         Vec<Type*> derived;
         u32 version = 1;
