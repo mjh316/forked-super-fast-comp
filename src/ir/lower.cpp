@@ -90,17 +90,18 @@ static u32 vector_object_align(const Type* t, u64 isa = target_isa_bits, int dep
     }
     if (!sd->vbases.empty() || sd->lib_base) return 0;
     // Several vectors one after another, as in struct { __m256 x, y, z; }: copied a vector at a time.
-    if (sd->bases.empty() && sd->fields.size() > 1) {
-        u32 each = 64;
+    if (sd->bases.empty() && !sd->is_union && sd->fields.size() > 1) {
+        u32 each = 0;
         for (const Field& fd : sd->fields) {
             if (!fd.ty || !fd.ty->size) continue;
             const Type* p = fd.ty;
             while (p->kind == TypeKind::Array) p = p->base;
             u32 a = fd.bit_width ? 0 : vector_object_align(p, isa, depth + 1);
             if (!a) return 0;
-            each = min(each, a);
+            each = each ? min(each, a) : a;
             if (fd.offset % each || fd.ty->size % each) return 0;
         }
+        if (!each) return 0;
         for (const Field& fd : sd->fields)
             if (fd.offset % each) return 0;
         return t->size % each ? 0 : each;
