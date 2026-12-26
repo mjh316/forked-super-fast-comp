@@ -326,6 +326,10 @@ void Parser::fill_aggregate(Type* ty, Expr* r, Vec<Expr*>& L, usize& li, bool br
             usize slot = desig_slot(ty, e);
             if (cxx() && sfinae_ && braced && slot < cur && ty->is_struct() && !ty->sd->is_union && !in_runtime())
                 sfinae_fail_ = true;
+            else if (cxx() && braced && slot < cur && e->a->kind != ExprKind::Desig && ty->is_struct() && !ty->sd->is_union
+                     && !in_runtime() && !in_pattern_)
+                fatal(e->loc, "designator '.{}' is out of order: C++ initializes the members of '{}' in declaration order",
+                      interner().name(u32(e->ival)), Types::display(ty));
             cur = slot + 1;
             continue;
         }

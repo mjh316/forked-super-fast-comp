@@ -398,6 +398,15 @@ bool diag_line_in_system_header(u32 line) {
     if (f != last) last = f, last_real = real_path(f);
     return !last_real.empty() && under(last_real);
 }
+static Vec<String> compiled_files;
+void diag_set_compiled_files(Vec<String> files) { compiled_files = std::move(files); }
+static bool line_already_compiled(u32 line) {
+    if (compiled_files.empty()) return false;
+    const char* f;
+    u32 l;
+    map_line(line, &f, &l, false);
+    return std::ranges::contains(compiled_files, StringView(f));
+}
 bool diag_line_in_header(u32 line) {
     const char* f;
     u32 l;
@@ -659,7 +668,8 @@ DIAG_ENTRIES(error, (SrcLoc loc,), (loc,))
 static void warning_text(Warn w, SrcLoc loc, const Message& m) {
     DiagState& d = diag_state();
     u8 level = warn_on(w) && soft_depth == 0 ? pragma_level(w, loc) : PragmaIgnored;
-    if (level == PragmaIgnored || (level == PragmaNone && !d.enabled[int(w)]) || diag_line_in_system_header(loc.line)) {
+    if (level == PragmaIgnored || (level == PragmaNone && !d.enabled[int(w)]) || diag_line_in_system_header(loc.line)
+        || (w != Warn::Odr && line_already_compiled(loc.line))) {
         d.pend = Pending{};
         return;
     }

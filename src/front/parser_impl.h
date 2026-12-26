@@ -1025,6 +1025,7 @@ class Parser {
     UnorderedMap<usize, TemplateDef*> nested_inline_defs_;
     bool defer_nested_body(Type* st, u32 name, bool packed);
     const void* replaced_class_ = nullptr;
+    bool initializer_names_member(const StructDef* sd, const Field& f);
     // The names that ended with an earlier file: its templates still find them when a later file instantiates them.
     UnorderedMap<u32, Vec<Entry>> ended_names_;
     const Entry* ended_name(u32 sym, i64 ns = -1) const;

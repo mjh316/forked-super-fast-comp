@@ -1944,7 +1944,10 @@ struct ConstEval {
         reclaim(start, rt, rt->is_aggregate() ? slot : r);
         if (rt->is_aggregate()) return nargs ? slot : (fail(), 0);
         if (rt->kind == TypeKind::Void) return 0;
-        if (fl != Ret) return fail(), 0;
+        if (fl != Ret) {
+            if (trace) stop(e->loc, "'" + String(interner().name(f->name)) + "' ends without returning a value");
+            return p->cxx() && !f->runtime && fl == Next && !seek ? hard_fail() : fail(), 0;
+        }
         return rt->is_float() ? fval(dbl(r), rt) : rt->is_integer() ? wrap(r, rt) : r;
     }
 
