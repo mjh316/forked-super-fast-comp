@@ -369,6 +369,8 @@ struct Deduction {
                 }
             }
         }
+        if (p->tmpl->ttp_index >= 0 && ps.is_function_wrapper(a) && a->base)
+            if (TemplateDef* t = ps.function_wrapper_template(ps.move_only_wrappers_.contains(a->sd))) return view(t, {a->base});
         if (p->tmpl->ttp_index >= 0 && a->is_string()) {
             Vec<Type*> as;
             TemplateDef* t = nullptr;
@@ -476,7 +478,7 @@ struct Deduction {
             }
         if (!template_args(p, a, expands ? SIZE_MAX : p->params.size(), &tt, al, own)) return false;
         if (p->tmpl->ttp_index >= 0) {
-            if (a->kind == TypeKind::Struct && !a->is_string()) {
+            if (a->kind == TypeKind::Struct && !a->is_string() && !ps.is_function_wrapper(a)) {
                 grow(usize(p->tmpl->ttp_index));
                 if (!ps.bind_ttp(p, a, out, bound)) return false;
             } else if (!bind_tt(p->tmpl, tt)) {

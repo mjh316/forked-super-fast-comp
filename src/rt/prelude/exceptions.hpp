@@ -672,6 +672,9 @@ void __ftl_throw_bad_function_call() { throw bad_function_call(); }
 void* __ftl_callable_manage(long id, void* obj, int op);
 class type_info;
 [[ftl::hooks(fn_base = __ftl_function_base, fn_id = __id, fn_obj = __obj, fn_x = __x)]];
+// std::function where its name alone is a template argument.
+template <class F> using __ftl_function_t = std::function<F>;
+template <class F> using __ftl_move_only_function_t = std::move_only_function<F>;
 template <class S> struct __ftl_function_base;
 template <class R, class... A> struct __ftl_function_base<R(A...)> {
   using __ftl_relocatable = void;
