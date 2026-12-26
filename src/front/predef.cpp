@@ -339,11 +339,7 @@ static const char* gnu_ldbl_double() {
     static const String s = limit_macros(double_limits, "__LDBL_", "L") + "__DECIMAL_DIG__ 17\n";
     return s.c_str();
 }
-static const char gnu_compiler_macros[] = R"(__builtin_isnanf __builtin_isnan
-__builtin_isnanl __builtin_isnan
-__builtin_isinff __builtin_isinf
-__builtin_isinfl __builtin_isinf
-__GNUC__ 16
+static const char gnu_compiler_macros[] = R"(__GNUC__ 16
 __GNUC_MINOR__ 2
 __GNUC_PATCHLEVEL__ 0
 __GCC_ATOMIC_BOOL_LOCK_FREE 2
