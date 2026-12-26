@@ -6915,6 +6915,12 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
                     && (peek(1).kind == Tok::LParen || peek(1).kind == Tok::LBrace)) {
                     next();
                     base_ty = cls;
+                } else if (is(Tok::Ident) && cls->sd->name && peek().sym == cls->sd->name && cls->sd->user_class
+                           && (peek(1).kind == Tok::LParen || peek(1).kind == Tok::LBrace)
+                           && !find_field_any(cls, peek().sym)) {
+                    // (A delegating constructor defined out of the class's namespace: lookup does not find the name.)
+                    next();
+                    base_ty = cls;
                 } else if (is(Tok::Ident) && peek().sym == cls->sd->name && peek(1).kind == Tok::ColonColon
                            && peek(2).kind == Tok::Ident && peek(2).sym == cls->sd->name
                            && (peek(3).kind == Tok::LParen || peek(3).kind == Tok::LBrace)) {
