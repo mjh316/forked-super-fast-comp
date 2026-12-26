@@ -6644,7 +6644,7 @@ bool Parser::unit_defines_tag(u32 name) {
             if (toks_[k].kind == Tok::Colon && toks_[k + 1].kind != Tok::Colon)
                 while (toks_[open].kind != Tok::LBrace && toks_[open].kind != Tok::Semi && toks_[open].kind != Tok::Eof)
                     open = toks_[open].kind == Tok::LParen ? closer(open) + 1 : open + 1;
-            if (toks_[open].kind == Tok::LBrace) tu_unit_defs_.push_back({toks_[n].sym, k, i, prefix(), is_enum});
+            if (toks_[open].kind == Tok::LBrace) tu_unit_defs_.push_back({toks_[n].sym, is_enum, k, i, prefix()});
             i = n;
         }
     }

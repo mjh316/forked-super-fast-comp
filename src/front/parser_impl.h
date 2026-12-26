@@ -3033,9 +3033,9 @@ class Parser {
     UnorderedMap<u32, TuTag> tu_prev_enums_;
     struct UnitTag {
         u32 name;
+        bool is_enum;
         usize at, key_at;   // its body, and its class or enum key
         String ns;
-        bool is_enum;
     };
     Vec<UnitTag> tu_unit_defs_;
     struct PolyBase {
