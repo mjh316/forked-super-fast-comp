@@ -2629,7 +2629,10 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
     SavedSite sv = enter_site(f->is_ctor ? Site::Ctor : Site::Call, st.pos, use);
     push_floor_scope();
     cur_ns_ = f->ns;
-    if (f->lazy && !f->lazy->bindings.empty()) bind_template_params(f->lazy->bindings);
+    // A member template's own parameters hide the class's members: they are bound after enter_class_scope, below.
+    bool own_params = f->cls && f->tmpl_inst && f->lazy && !f->lazy->bindings.empty() && !f->cls->sd->is_closure;
+    if (own_params) {}
+    else if (f->lazy && !f->lazy->bindings.empty()) bind_template_params(f->lazy->bindings);
     else if (auto it = lambda_dflt_bindings_.find(f); it != lambda_dflt_bindings_.end())
         bind_template_params(it->second);
     usize end = pos + (toks_[pos].kind == Tok::Minus);
@@ -2643,6 +2646,11 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
     Type* lex = f->cls ? f->cls : keep ? nullptr : f->friend_of ? f->friend_of : f->hidden_in;
     while (lex && lex->sd->is_closure && lex->sd->closure_of && lex->sd->closure_of->cls) lex = lex->sd->closure_of->cls;
     if (lex) names_nothing ? class_scope_complete(lex) : enter_class_scope(lex);
+    if (own_params) {
+        push_scope();
+        for (const auto& b : f->lazy->bindings)
+            if (names_nothing || bound_by_class(lex, b) != 0) bind_template_param(b.first, b.second);
+    }
     if (lex || !keep) cur_class_ = lex, this_var_ = nullptr;
     if (!keep) body_class_ = nullptr;
     Override sv_fr(friend_class_, keep ? friend_class_ : nullptr), sv_init(init_class_, keep ? init_class_ : nullptr);
@@ -2656,6 +2664,7 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
     Expr* e = is(Tok::LBrace) && cxx() ? initializer() : assignment();
     default_arg_fn_ = sv_daf;
     if (params_scope) pop_scope();
+    if (own_params) pop_scope();
     pop_scope();
     restore(st);
     leave_site(sv);
