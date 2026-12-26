@@ -415,6 +415,35 @@ int dup2(int fd, int to) {
   if (fd == to) return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_fcntl, fd, 1, 0)) < 0 ? -1 : fd;
   return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_dup3, fd, to, 0));
 }
+int dup3(int fd, int to, int flags) {
+  if (to == 1 || to == 2) __ftl_flush();
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_dup3, fd, to, flags));
+}
+long lseek64(int fd, long off, int whence) { return lseek(fd, off, whence); }
+int ftruncate64(int fd, long n) { return ftruncate(fd, n); }
+int truncate64(const char* path, long n) { return truncate(path, n); }
+long pread64(int fd, void* p, unsigned long n, long off) { return pread(fd, p, n, off); }
+long pwrite64(int fd, const void* p, unsigned long n, long off) { return pwrite(fd, p, n, off); }
+void* mmap64(void* a, unsigned long n, int prot, int flags, int fd, long off) { return mmap(a, n, prot, flags, fd, off); }
+int open64(const char* path, int flags, ...) {
+  va_list ap;
+  va_start(ap, flags);
+  int mode = va_arg(ap, int);
+  va_end(ap);
+  return open(path, flags, mode);
+}
+long sendfile(int out, int in, long* off, unsigned long n) {
+  if (out == 1 || out == 2) __ftl_flush();
+  return __ftl_sysret(__builtin_syscall(__FTL_NR_sendfile, out, in, (long)off, (long)n));
+}
+long sendfile64(int out, int in, long* off, unsigned long n) { return sendfile(out, in, off, n); }
+long copy_file_range(int in, long* in_off, int out, long* out_off, unsigned long n, unsigned flags) {
+  return __ftl_sysret(__builtin_syscall(__FTL_NR_copy_file_range, in, (long)in_off, out, (long)out_off, (long)n, (long)flags));
+}
+int renameat2(int adir, const char* a, int bdir, const char* b, unsigned flags) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_renameat2, adir, (long)a, bdir, (long)b, (long)flags));
+}
+int renameat(int adir, const char* a, int bdir, const char* b) { return renameat2(adir, a, bdir, b, 0); }
 int access(const char* path, int mode) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_faccessat, -100L, (long)path, mode)); }
 int stat(const char* path, struct stat* st) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_newfstatat, -100L, (long)path, (long)st, 0)); }
 int lstat(const char* path, struct stat* st) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_newfstatat, -100L, (long)path, (long)st, 0x100)); }
@@ -544,6 +573,9 @@ int execve(const char* path, char* const* argv, char* const* envp) {
 }
 int waitpid(int pid, int* status, int options) {
   return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_wait4, pid, (long)status, options, 0));
+}
+int waitid(idtype_t type, unsigned id, siginfo_t* info, int options) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_waitid, type, (long)id, (long)info, options, 0L));
 }
 int vfork(void) { return fork(); }
 int fcntl(int fd, int cmd, ...) {

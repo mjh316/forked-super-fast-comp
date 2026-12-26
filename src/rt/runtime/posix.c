@@ -992,6 +992,9 @@ long sysconf(int name) {
       return __builtin_syscall(__FTL_NR_getrlimit, 7, (long)l) == 0 ? (long)l[0] : 256;
     }
     case 0: return 2097152;
+    case 69: case 70: return 1024;
+    case 173: return -1;   // (no limit: errno stays as it was)
+    case 180: return 64;
     case 83: case 84: {
       cpu_set_t set;
       return sched_getaffinity(0, sizeof set, &set) == 0 ? CPU_COUNT(&set) : 1;
@@ -1010,6 +1013,17 @@ struct statfs {
 };
 int statfs(const char* path, struct statfs* buf);
 int fstatfs(int fd, struct statfs* buf);
+struct statfs64 {
+  long f_type, f_bsize;
+  unsigned long f_blocks, f_bfree, f_bavail, f_files, f_ffree;
+  struct { int __val[2]; } f_fsid;
+  long f_namelen, f_frsize, f_flags, f_spare[4];
+#if defined(__APPLE__)
+  char f_fstypename[16], f_mntonname[1024], f_mntfromname[1024];
+#endif
+};
+int statfs64(const char* path, struct statfs64* buf) { return statfs(path, (struct statfs*)buf); }
+int fstatfs64(int fd, struct statfs64* buf) { return fstatfs(fd, (struct statfs*)buf); }
 struct statvfs {
   unsigned long f_bsize, f_frsize, f_blocks, f_bfree, f_bavail, f_files, f_ffree, f_favail, f_fsid, f_flag, f_namemax;
   int __f_spare[6];
@@ -1074,6 +1088,9 @@ void FD_CLR(int fd, fd_set* s) { s->fds_bits[fd / 64] &= ~(1UL << (fd % 64)); }
 int FD_ISSET(int fd, const fd_set* s) { return (int)(s->fds_bits[fd / 64] >> (fd % 64) & 1); }
 struct winsize { unsigned short ws_row, ws_col, ws_xpixel, ws_ypixel; };
 int lstat(const char* path, struct stat* st);
+int stat64(const char* path, struct stat64* st) { return stat(path, (struct stat*)st); }
+int lstat64(const char* path, struct stat64* st) { return lstat(path, (struct stat*)st); }
+int fstat64(int fd, struct stat64* st) { return fstat(fd, (struct stat*)st); }
 static int __ftl_mktemp(char* tmpl, int dir, int flags) {
   unsigned long n = strlen(tmpl);
   if (n < 6 || strcmp(tmpl + n - 6, "XXXXXX") != 0) { errno = 22; return -1; }
@@ -1131,6 +1148,8 @@ typedef struct {
     void* si_addr;
   };
 } siginfo_t;
+typedef unsigned idtype_t;
+int waitid(idtype_t type, unsigned id, siginfo_t* info, int options);
 struct sigaction {
   union {
     __sighandler_t sa_handler;
