@@ -398,6 +398,10 @@ bool diag_line_in_system_header(u32 line) {
     if (f != last) last = f, last_real = real_path(f);
     return !last_real.empty() && under(last_real);
 }
+static bool (*compiled_line)(void*, u32) = nullptr;
+static void* compiled_arg = nullptr;
+void diag_set_compiled_lines(bool (*of)(void*, u32), void* arg) { compiled_line = of, compiled_arg = arg; }
+static bool line_already_compiled(u32 line) { return compiled_line && line && compiled_line(compiled_arg, line); }
 bool diag_line_in_header(u32 line) {
     const char* f;
     u32 l;
@@ -659,7 +663,8 @@ DIAG_ENTRIES(error, (SrcLoc loc,), (loc,))
 static void warning_text(Warn w, SrcLoc loc, const Message& m) {
     DiagState& d = diag_state();
     u8 level = warn_on(w) && soft_depth == 0 ? pragma_level(w, loc) : PragmaIgnored;
-    if (level == PragmaIgnored || (level == PragmaNone && !d.enabled[int(w)]) || diag_line_in_system_header(loc.line)) {
+    if (level == PragmaIgnored || (level == PragmaNone && !d.enabled[int(w)]) || diag_line_in_system_header(loc.line)
+        || (w != Warn::Odr && line_already_compiled(loc.line))) {
         d.pend = Pending{};
         return;
     }
@@ -766,7 +771,7 @@ void bail() {
 void diag_report(Diagnostic g) {
     DiagState& d = diag_state();
     bool is_error = g.severity == DiagSeverity::Error;
-    if (soft_depth > 0 || (!is_error && (d.warn_none || !d.src))) return;
+    if (soft_depth > 0 || (!is_error && (d.warn_none || !d.src || line_already_compiled(g.loc.line)))) return;
     u8 pragma = is_error ? PragmaNone : pragma_level(g.flag, g.loc);
     if (pragma == PragmaIgnored) return;
     if (is_error) {

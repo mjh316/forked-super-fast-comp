@@ -23,6 +23,9 @@ void diag_count_proven_safe();
 [[nodiscard]] bool diag_line_in_header(u32 line);
 [[nodiscard]] bool diag_line_in_system_header(u32 line);
 void diag_set_system_dirs(Vec<String> dirs);
+// Tells the lines that only object files of this link hold: their warnings were given, or turned off, when they were
+// compiled.
+void diag_set_compiled_lines(bool (*of)(void*, u32), void* arg);
 [[nodiscard]] u32 diag_source_find_word(u32 line, StringView word);
 bool diag_line_file(u32 line, const char** file, u32* file_line, bool presumed = false);
 [[nodiscard]] bool diag_source_line_has(u32 line, const char* text);

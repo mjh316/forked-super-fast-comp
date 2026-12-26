@@ -2884,6 +2884,25 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             });
         }
         Ftl::set_line_map(user_map);
+        static struct {
+            const Ftl::ProgramFiles* plan;
+            Vec<u8> fresh;
+        } of;
+        of.plan = &plan;
+        for (const Unit& u : *units) of.fresh.push_back(u.fresh);
+        if (std::ranges::contains(of.fresh, 0))
+            diag_set_compiled_lines([](void*, u32 line) {
+                const Vec<u32>& firsts = of.plan->unit_lines;
+                usize unit = usize(std::ranges::upper_bound(firsts, line) - firsts.begin());
+                if (!unit || unit > of.fresh.size() || of.fresh[unit - 1]) return false;
+                // A header that a source of this link reads too is reported for that source.
+                const auto& reads = of.plan->line_reads;
+                auto at = std::ranges::upper_bound(reads, line, {}, &Pair<u32, u32>::first);
+                if (u32 r = at == reads.begin() ? 0 : at[-1].second)
+                    for (usize u = 0; u < of.fresh.size() && u < of.plan->unit_exact_reads.size(); ++u)
+                        if (of.fresh[u] && std::ranges::contains(of.plan->unit_exact_reads[u], r)) return false;
+                return true;
+            }, nullptr);
         parse_setup.main_lines = &main_lines;
         parse_setup.foreign_lines = &foreign_main_lines;
     } else {
