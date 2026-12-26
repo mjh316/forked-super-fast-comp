@@ -380,6 +380,14 @@ typedef struct {
   unsigned long re_nsub;
   int __cflags, __pad;
 } regex_t;
+// Whether a bound of the interval whose text starts at p is over RE_DUP_MAX.
+static int __ftl_re_big_dup(const char* p) {
+  for (long v = 0; (*p >= '0' && *p <= '9') || *p == ','; p++) {
+    v = *p == ',' ? 0 : v * 10 + (*p - '0');
+    if (v > 32767) return 1;
+  }
+  return 0;
+}
 static char* __ftl_re_posix(const char* p, int cf, int* err) {
   char* o = (char*)malloc(strlen(p) * 6 + 8);
   char* q = o;
@@ -387,6 +395,11 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
   for (; *p; p++) {
     int c = (unsigned char)*p, st = 0, was = quant;
     quant = 0;
+    if ((ere ? c == '{' && !start : c == '\\' && p[1] == '{') && __ftl_re_big_dup(p + (ere ? 1 : 2))) {
+      *err = 15;
+      free(o);
+      return 0;
+    }
     if (c == '[') {
       *q++ = '[';
       p++;
