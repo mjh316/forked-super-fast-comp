@@ -1401,6 +1401,7 @@ bool Parser::defer_nested_body(Type* st, u32 name, bool packed) {
         def->pos = def->body_pos = pos_;
         def->is_class = true;
     }
+    if (exchange(final_pending_, false)) sd->is_final = true;
     sd->lazy = true;
     nested_pending_[st] = {outer, def};
     pos_ = end + 1;
