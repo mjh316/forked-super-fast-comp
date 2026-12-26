@@ -477,6 +477,17 @@ static void insert_at_decl_start(
             }
         }
         if (k + 2 <= w && t[k].kind == Tok::KwExtern && t[k + 1].kind == Tok::StrLit) k += 2;
+        while (k + 2 < w && t[k].kind == Tok::KwTemplate && t[k + 1].kind == Tok::Lt) {   // after template <...>
+            usize j = k + 1;
+            for (int d = 0, p = 0; j < w; ++j) {
+                Tok kd = t[j].kind;
+                p += (kd == Tok::LParen) - (kd == Tok::RParen);
+                if (p == 0) d += (kd == Tok::Lt) - (kd == Tok::Gt) - 2 * (kd == Tok::Shr);
+                if (d <= 0) break;
+            }
+            if (j >= w) break;
+            k = j + 1;
+        }
         static const u32 mark_align = interner().intern("__ftl_alignas"), mark_packed = interner().intern("__ftl_packed");
         while (k > from && k < w && t[k - 1].kind == Tok::RBrace && t[k].kind == Tok::Ident && t[k].sym == mark_packed)
             ++k;
@@ -696,9 +707,31 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
             }
         } else {
             bool prefix = leads_decl();
+            auto ends_class_body = [&](usize k) {   // not a function's or a block's
+                for (int d = 0; k > from; --k) {
+                    if (t[k].kind == Tok::RBrace) ++d;
+                    if (t[k].kind == Tok::LBrace && --d == 0) break;
+                }
+                usize open = k, head = 0;
+                for (int d = 0; k > from; --k) {
+                    Tok kd = t[k - 1].kind;
+                    if (kd == Tok::RParen) ++d;
+                    else if (kd == Tok::LParen && --d < 0) break;
+                    else if (d == 0 && (kd == Tok::Semi || kd == Tok::LBrace || kd == Tok::RBrace)) break;
+                    else if (d == 0 && (kd == Tok::KwStruct || kd == Tok::KwClass || kd == Tok::KwEnum
+                                        || (kd == Tok::Ident && t[k - 1].sym == sym_union)))
+                        head = k;
+                }
+                if (!head) return false;
+                for (usize j = head; j < open && t[j].kind != Tok::Colon; ++j)   // (struct S f() {} has one too)
+                    if (t[j].kind == Tok::LParen && t[j - 1].kind == Tok::Ident && t[j - 1].sym != sym_alignas
+                        && t[j - 1].sym != sym_alignas_mark && t[j - 1].sym != sym_packed_mark && t[j - 1].sym != sym_attr)
+                        return false;
+                return true;
+            };
             auto after_body = [&] {   // struct {...} x alignas(n): there is no declaration start to move it to
                 for (usize k = w; k > from; --k)
-                    if (Tok kd = t[k - 1].kind; kd == Tok::RBrace) return cxx;
+                    if (Tok kd = t[k - 1].kind; kd == Tok::RBrace) return cxx && ends_class_body(k - 1);
                     else if (kd == Tok::Semi || kd == Tok::LBrace || kd == Tok::Comma || kd == Tok::Assign) break;
                 return false;
             };
