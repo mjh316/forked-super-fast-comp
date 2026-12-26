@@ -2021,11 +2021,12 @@ void Parser::template_decl(TemplateDef* pre) {
         specialization();
         return;
     }
+    // Where td only repeats a template: one that another unit declared is this unit's now, too.
     struct Again {
         Parser& p;
-        TemplateDef* td;
-        ~Again() { if (td->name) p.declared_again(td->name, EntryKind::Template, td->ns, td->pos + 1); }
-    } again_guard{*this, td};
+        TemplateDef* td = nullptr;
+        ~Again() { if (td && td->name) p.declared_again(td->name, EntryKind::Template, td->ns, td->pos + 1); }
+    } again_guard{*this};
     if (cxx() && !pre && is(Tok::KwTemplate) && peek(1).kind == Tok::Lt && peek(2).kind != Tok::Gt) {
         TemplateDef* inner = parse_template_header();
         inner->outer = td;
@@ -2103,6 +2104,7 @@ void Parser::template_decl(TemplateDef* pre) {
             && static_cast<TemplateDef*>(prev->p)->params.size() == td->params.size();
         if (!again && !earlier_unit_template(td))
             declare(td->name, EntryKind::Template, td, 0, loc);
+        else again_guard.td = td;
         next();
         return;
     }
@@ -2332,6 +2334,7 @@ void Parser::template_decl(TemplateDef* pre) {
             && static_cast<TemplateDef*>(e->p)->ns == td->ns
             && (static_cast<TemplateDef*>(e->p)->runtime == td->runtime
                 || (fwd && in_user_std_ && !static_cast<TemplateDef*>(e->p)->class_fwd))) {
+            again_guard.td = td;
             TemplateDef* old = static_cast<TemplateDef*>(e->p);
             if (!fwd && !old->class_fwd && old->pos != td->pos
                 && (old->pos >= tu_start_ || (td->runtime && tu_first_difference(old->pos, td->pos) != SIZE_MAX))) {
@@ -2369,6 +2372,7 @@ void Parser::template_decl(TemplateDef* pre) {
         if (lx_.sections && !in_runtime() && attrs_in(td->pos, SIZE_MAX).section)
             fatal(loc, "a section attribute on a variable template is not supported by FTLC yet");
         if (!earlier_unit_template(td)) declare(td->name, EntryKind::Template, td, 0, loc);
+        else again_guard.td = td;
         return;
     }
     usize invented = pre ? 0 : append_abbreviated(td);
@@ -2778,6 +2782,7 @@ void Parser::template_decl(TemplateDef* pre) {
         }
     }
     const Entry* e = lookup_prior(name);
+    if (toks_[k - 1].kind != Tok::ColonColon) again_guard.td = td;
     if (demand_reading_ && in_runtime() && e && !e->rt && name < table_.size())
         for (usize i = table_[name].size(); i-- > 0;)
             if (table_[name][i].rt && table_[name][i].depth == 0) {
