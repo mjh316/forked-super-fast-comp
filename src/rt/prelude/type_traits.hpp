@@ -1603,6 +1603,16 @@ template <class T> struct __ftl_vec_members {
       __cap = (long)n;
     }
   }
+  // reserve() for an empty vector: no element to move, so T need not be movable.
+  void __reserve_empty(unsigned long n) {
+    if (n > max_size()) throw length_error("cannot create std::vector larger than max_size()");
+    if ((long)n <= __cap) return;
+    if (n > (1UL << 30) / sizeof(T)) __ftl_alloc_guard((long)n, (long)sizeof(T));
+    T* d = __block((long)n);
+    free(__p);
+    __p = d;
+    __cap = (long)n;
+  }
   T* erase(const T* f, const T* l) {
     long at = f - __p, n = l - f;
     if constexpr (!is_trivially_relocatable_v<T>) {
