@@ -1037,10 +1037,18 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
 }
 
 const Entry* Parser::lookup(u32 sym) const {
-    if (const Entry* e = lookup_scopes(sym)) return e;
+    if (const Entry* e = lookup_scopes(sym)) return !type_lookup_ && c_tag_entry(*e) ? past_c_tag(sym, e) : e;
     if (sym && sym == hook(HookId::lib_map_btree) && const_cast<Parser*>(this)->demand_hook(HookId::lib_map_btree))
         return lookup_scopes(sym);
     return cxx() ? base_class_name(sym) : nullptr;
+}
+
+// What a name without `enum` before it means in C when the nearest entry is a tag: an outer typedef, say.
+const Entry* Parser::past_c_tag(u32 sym, const Entry* tag) const {
+    const auto& st = table_[sym];
+    for (usize i = st.size(); i-- > 0;)
+        if (!c_tag_entry(st[i]) && (st[i].depth == 0 || st[i].depth >= floor_)) return &st[i];
+    return tag;
 }
 
 const Entry* Parser::lookup_here(u32 sym) const {

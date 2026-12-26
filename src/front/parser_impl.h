@@ -5328,6 +5328,7 @@ class Parser {
         return !cxx() && e.kind == EntryKind::Type && !e.rt
             && (e.value == 1 || (e.value == 0 && typedef_enum(static_cast<const Type*>(e.p))));
     }
+    const Entry* past_c_tag(u32 sym, const Entry* tag) const;
     Entry* c_enum_tag(u32 name) {
         for (usize i = name < table_.size() ? table_[name].size() : 0; i-- > 0;)
             if (c_tag_entry(table_[name][i])) return &table_[name][i];
