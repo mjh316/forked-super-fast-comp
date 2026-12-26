@@ -1,7 +1,11 @@
-// with: -march=haswell
+// with: -fno-strict-aliasing
 #include <stdint.h>
 #include <string.h>
 #define NI __attribute__((noinline))
+#ifdef __x86_64__
+#pragma GCC push_options
+#pragma GCC target("avx2")
+#endif
 NI static void f0(int32_t * d, const int32_t * s, const uint8_t * a, int n) { for (int i = 0; i < n; i++) { d[i] = a[i] > 100 ? s[i] : 0; } }
 NI static void r0(volatile int32_t * d, const volatile int32_t * s, const volatile uint8_t * a, int n) { for (int i = 0; i < n; i++) { d[i] = a[i] > 100 ? s[i] : 0; } }
 NI static void f1(int32_t *restrict d, const int32_t *restrict s, const uint8_t *restrict a, int n) { for (int i = 0; i < n; i++) { if (a[i] < 3) d[i] = s[i]; } }
@@ -122,10 +126,16 @@ NI static void f58(int64_t *restrict d, const int64_t *restrict s, const int32_t
 NI static void r58(volatile int64_t * d, const volatile int64_t * s, const volatile int32_t * a, int n) { for (int i = 0; i < n; i++) { if (a[i] == 5) d[i] = s[i] + (int64_t)i; else d[i] = s[i] - 3; } }
 NI static void f59(int64_t *restrict d, const int64_t *restrict s, const int32_t *restrict a, int n) { for (int i = 0; i < n; i++) { if (a[i] >= 200 && s[i] != 7) d[i] = s[i]; } }
 NI static void r59(volatile int64_t * d, const volatile int64_t * s, const volatile int32_t * a, int n) { for (int i = 0; i < n; i++) { if (a[i] >= 200 && s[i] != 7) d[i] = s[i]; } }
-static unsigned char A[4096], S[4096], D[4096], E[4096]; static uint32_t seed = 7; static int bad;
+#ifdef __x86_64__
+#pragma GCC pop_options
+#endif
+static _Alignas(64) unsigned char A[4096], S[4096], D[4096], E[4096]; static uint32_t seed = 7; static int bad;
 static void fill(void) { for (int i = 0; i < 4096; i++) seed = seed * 1103515245u + 12345u, A[i] = (unsigned char)(seed >> 24), S[i] = (unsigned char)((seed >> 16) & 15), E[i] = D[i] = (unsigned char)(i & 7); }
-#define RUN(K, X, Y) for (int n = 0; n < 200; n += 1 + n / 4) { fill(); f##K((X *)(D + 64), (X *)(S + 32), (Y *)(A + 2), n); r##K((X *)(E + 64), (X *)(S + 32), (Y *)(A + 2), n); bad += memcmp(D, E, sizeof D) != 0; }
+#define RUN(K, X, Y) for (int n = 0; n < 200; n += 1 + n / 4) { fill(); f##K((X *)(D + 64), (X *)(S + 32), (Y *)(A + 4), n); r##K((X *)(E + 64), (X *)(S + 32), (Y *)(A + 4), n); bad += memcmp(D, E, sizeof D) != 0; }
 int main(void) {
+#ifdef __x86_64__
+    if (!__builtin_cpu_supports("avx2")) return 0;
+#endif
     RUN(0, int32_t, uint8_t);
     RUN(1, int32_t, uint8_t);
     RUN(2, int32_t, uint8_t);
