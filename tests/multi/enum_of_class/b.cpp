@@ -1,0 +1,1 @@
+namespace lib { struct S { enum E : int; int g(); }; enum S::E : int { z = 4 }; } namespace o { enum E { b = 2 }; } namespace lib { using namespace o; int k() { return (int)E::b; } } int a(); int main() { return a() - 9 + lib::S::z - 4 + lib::k() - 2; }
