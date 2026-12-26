@@ -2344,10 +2344,25 @@ void Parser::template_decl(TemplateDef* pre) {
                 return;
             }
             if (fwd) inherit_template_defaults(old->params, td->params);
+            if (!fwd && tu_main_lines_ && depth() == 0 && class_body_depth_ == 0 && in_tu_main(loc) && old->class_fwd)
+                tu_prev_templates_[interner().intern(ns_prefix(td->ns) + String(interner().name(td->name)))] = old;
             if (!fwd) define_forward_template(old, td->params, td->pos);
             return;
         }
         td->class_fwd = fwd;
+        if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0 && !in_runtime() && !td->runtime) {
+            // The template that an earlier file spelled out itself, in the same words, is the same template.
+            u32 key = interner().intern(ns_prefix(td->ns) + String(interner().name(td->name)));
+            auto prev = tu_prev_templates_.find(key);
+            if (prev != tu_prev_templates_.end() && prev->second->pos < tu_start_
+                && prev->second->params.size() == td->params.size()
+                && (fwd ? tu_unit_defines_same(td->name, prev->second->pos + 2, true)
+                        : tu_first_difference(prev->second->pos, td->pos) == SIZE_MAX)) {
+                declare(td->name, EntryKind::Template, prev->second, 0, loc);
+                return;
+            }
+            if (!fwd && in_tu_main(loc)) tu_prev_templates_[key] = td;
+        }
         declare(td->name, EntryKind::Template, td, 0, loc);
         return;
     }
@@ -11405,6 +11420,9 @@ bool Parser::declared_late(u32 sym, const Entry* e, bool probe) {
     if (at == UINT32_MAX || e->seq <= at) return false;
     for (const Entry& o : table_[sym])
         if (o.depth == 0 && (o.seq <= at || o.rt)) return false;
+    if (auto it = ended_names_.find(sym); it != ended_names_.end() && pos_ < tu_start_)
+        for (const Entry& o : it->second)   // (its own file declared it before)
+            if (o.seq <= at) return false;
     return !pending(sym) && !runtime_.contains(interner().name(sym));
 }
 

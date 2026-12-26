@@ -1534,6 +1534,13 @@ Type* Parser::struct_spec() {
             slot = prev->second.t;
             declare(name, EntryKind::Type, slot, 0, loc);
         }
+    if (cxx() && !slot && !anon && tu_main_lines_ && depth() == 0 && !nested_outer_ && !in_runtime() && !in_tu_main(loc)
+        && (!defines || class_body_depth_ == 0))   // one that an earlier file only declared
+        if (auto prev = tu_prev_tags_.find(key); prev != tu_prev_tags_.end() && prev->second.t->is_struct()
+            && !prev->second.t->sd->complete && !prev->second.t->sd->lazy) {
+            slot = prev->second.t;
+            declare(name, EntryKind::Type, slot, 0, loc);
+        }
     // A header's class that an earlier file spelled out itself, in the same words, is the same class.
     if (cxx() && !slot && !anon && tu_main_lines_ && defines && depth() == 0 && class_body_depth_ == 0 && !nested_outer_
         && !in_runtime() && !in_tu_main(loc))
