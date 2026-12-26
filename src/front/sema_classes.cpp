@@ -9124,8 +9124,7 @@ Expr* Parser::variant_visit(Expr* f, Expr* v, SrcLoc loc) {
     }
     Var* res = nullptr;
     if (!is_void && !rt->is_scalar()) {
-        res = prvalue_temp(rt, loc);
-        if (rt->is_class()) temp_dtor(res);
+        res = owned_temp(rt, loc);
     }
     Expr* chain = nullptr;
     for (usize i = calls.size(); i-- > 0;) {
