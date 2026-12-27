@@ -617,7 +617,7 @@ struct Stmt {
     }
 };
 inline i64 Stmt::case_hi() const { return kind == StmtKind::Case && expr ? expr->ival : case_value; }
-static_assert(sizeof(Stmt) == (sizeof(void*) == 8 ? 56 : 40));
+static_assert(sizeof(Stmt) == (sizeof(void*) == 8 ? 56 : 48));
 
 struct LazyBody;
 

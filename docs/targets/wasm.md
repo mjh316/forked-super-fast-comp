@@ -12,3 +12,4 @@ memory), WASI preview 1.
 - `-Wl,--max-memory=N` sets the module's memory maximum (a multiple of 64 KiB; at most 4 GiB on wasm32): past it
   `malloc` returns NULL.
 - No `-S`, `forked-super-fast-comp run` or `--diff-opt`; `-g` writes no debug information.
+- `TIOCGWINSZ` on a terminal reads the size from `COLUMNS` and `LINES` (WASI has no call for it); without them it fails.

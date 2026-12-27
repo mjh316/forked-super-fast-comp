@@ -12,6 +12,8 @@
   rejected, missing headers and macros, diagnostics, and slow code (2, 56, 69, 70, 71). `tests/issues` and
   `tests/driver.sh` name their cases by issue. Not covered: what only arm64 or macOS shows (3, 4, 59, parts of 60, 72
   and 77), and 34 (intended).
+- `web/` is a page that compiles and runs C and C++ in the browser, with this compiler built for wasm32. On WASI,
+  `TIOCGWINSZ` on a terminal reads `COLUMNS` and `LINES`.
 - Boost (Hana, MultiIndex, JSON, Beast, Multiprecision, Xpressive) and range-v3 build.
 - Several files that spell out the same class, enumeration or template share it, as the one-definition rule allows.
 - `alignas` on a bit-field, designators out of declaration order in C++, and a constant expression whose function ends
