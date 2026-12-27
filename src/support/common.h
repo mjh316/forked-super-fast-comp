@@ -96,7 +96,7 @@ struct FnAttr {
     };
 };
 
-#if defined(FTL_CHECKED) || defined(__SANITIZE_ADDRESS__) || defined(FTLC_POISON_FREE)
+#if defined(FTL_CHECKED) || defined(__SANITIZE_ADDRESS__) || defined(FORKED_SUPER_FAST_COMP_POISON_FREE)
 inline constexpr bool skip_teardown = false;
 #else
 inline constexpr bool skip_teardown = true;
@@ -110,7 +110,7 @@ void enable_arena_chunk_prefault();
 class Arena {
    public:
     void* alloc(usize size, usize align = 16) {
-#ifdef FTLC_ASAN_ARENA
+#ifdef FORKED_SUPER_FAST_COMP_ASAN_ARENA
         void* own = nullptr;
         if (posix_memalign(&own, align < sizeof(void*) ? sizeof(void*) : align, size ? size : 1) != 0) std::abort();
         return own;
@@ -271,12 +271,12 @@ inline bool rounding_math = false;
 inline bool popcnt_insn = false;
 
 struct DebugEnv {
-    const char* image_records = std::getenv("FTLC_IMAGE_RECORDS");
-    const char* libimage = std::getenv("FTLC_LIBIMAGE");
-    const char* demand_all = std::getenv("FTLC_DEMAND_ALL");
-    const char* syms = std::getenv("FTLC_SYMS");
+    const char* image_records = std::getenv("FORKED_SUPER_FAST_COMP_IMAGE_RECORDS");
+    const char* libimage = std::getenv("FORKED_SUPER_FAST_COMP_LIBIMAGE");
+    const char* demand_all = std::getenv("FORKED_SUPER_FAST_COMP_DEMAND_ALL");
+    const char* syms = std::getenv("FORKED_SUPER_FAST_COMP_SYMS");
     bool verify_memo = [] {
-        const char* v = std::getenv("FTLC_VERIFY_MEMO");
+        const char* v = std::getenv("FORKED_SUPER_FAST_COMP_VERIFY_MEMO");
         return v && *v && *v != '0';
     }();
 };

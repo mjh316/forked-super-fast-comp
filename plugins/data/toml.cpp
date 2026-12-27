@@ -604,4 +604,4 @@ void parse(const FileIn& in, Doc& d) {
 
 }
 
-FTLC_PLUGIN({.name = "toml", .loaders = {".toml"}, .load = Ftl::Plugins::Toml::parse});
+FORKED_SUPER_FAST_COMP_PLUGIN({.name = "toml", .loaders = {".toml"}, .load = Ftl::Plugins::Toml::parse});

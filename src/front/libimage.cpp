@@ -43,7 +43,7 @@ u64 source_hash() {
     }();
     return h;
 }
-#if defined(FTLC_MKIMAGE)
+#if defined(FORKED_SUPER_FAST_COMP_MKIMAGE)
 u64 compute_source_hash() {
     u64 h = fnv1a(runtime_source);
     h = fnv1a(StringView("\0", 1), h);
@@ -271,7 +271,7 @@ struct ChunkDir {
     }
 };
 
-#if defined(FTLC_MKIMAGE)
+#if defined(FORKED_SUPER_FAST_COMP_MKIMAGE)
 usize matching_close(const Vec<Token>& toks, usize j, Tok open, Tok close) {
     for (int depth = 0; j < toks.size(); ++j)
         if (toks[j].kind == open) ++depth;
@@ -327,7 +327,7 @@ struct Droppable {
     Vec<u32> in_place;
 };
 #endif
-#if defined(FTLC_MKIMAGE)
+#if defined(FORKED_SUPER_FAST_COMP_MKIMAGE)
 
 const Vec<String>& compiler_names() {
     static Vec<String> names = [] {
@@ -346,7 +346,7 @@ const Vec<String>& compiler_names() {
                 if (e == String::npos) break;
                 String inc = text.substr(b, e - b);
                 if (inc.starts_with("rt/")) continue;
-                if (inc.starts_with("ftlc_plugin")) continue;
+                if (inc.starts_with("forked_super_fast_comp_plugin")) continue;
                 if (inc == "arch/x64/att_asm.cpp" || inc == "arch/x64/isa.h") continue;
                 files.push_back("src/" + inc);
             }
@@ -951,7 +951,7 @@ String bitg_ll(StringView n) {
     return n == "__builtin_popcountg" || n == "__builtin_clzg" || n == "__builtin_ctzg"
              ? String(n.substr(0, n.size() - 1)) + "ll" : String();
 }
-#if defined(FTLC_MKIMAGE)
+#if defined(FORKED_SUPER_FAST_COMP_MKIMAGE)
 
 void record_uses(SegSource& g, const Vec<u8>& is_key) {
     Droppable& d = g.drop;
@@ -1516,7 +1516,7 @@ bool prelude_section_wanted(StringView names, const Vec<StringView>& headers, bo
 
 namespace {
 
-#if defined(FTLC_MKIMAGE)
+#if defined(FORKED_SUPER_FAST_COMP_MKIMAGE)
 Vec<Pair<StringView, StringView>> plugin_supports() {
     Vec<Pair<StringView, StringView>> v;
     for (const PluginSupportText* p = PluginSupportText::first; p; p = p->next) v.push_back({p->name, p->text});
@@ -1531,7 +1531,7 @@ u32 support_nsym = 0;
 
 }
 
-#if defined(FTLC_MKIMAGE)
+#if defined(FORKED_SUPER_FAST_COMP_MKIMAGE)
 String build_library_image() {
     if (compute_source_hash() != lib_source_hash)
         fatal("library image: lib_source_hash does not match the embedded sources");
@@ -2210,7 +2210,7 @@ struct Filter {
         rc.uses = p;
         return rc;
     }
-    [[noreturn]] static void corrupt() { fatal("FTLC's standard library is damaged: reinstall FTLC"); }
+    [[noreturn]] static void corrupt() { fatal("forked-super-fast-comp's standard library is damaged: reinstall forked-super-fast-comp"); }
     void want(u32 s) {
         if (s < f.nsym && !(f.need[s] & 1)) f.need[s] |= 1, f.work.push_back(s);
     }
@@ -2487,7 +2487,7 @@ struct Filter {
             if (g.c_shared) lx.c_shared_lib.push_back({seg_from, out.size()});
             ok &= s.ok && s.str_end <= g.nstr && s.lazy_end <= g.nlazy;
         }
-        if (!ok) fatal("FTLC's standard library is damaged: reinstall FTLC");
+        if (!ok) fatal("forked-super-fast-comp's standard library is damaged: reinstall forked-super-fast-comp");
         if (!out.empty() && out.back().kind == Tok::Eof) {
             Token semi = out.back();
             semi.kind = Tok::Semi;
@@ -2540,7 +2540,7 @@ usize demand_library(void* load, u32 sym, LexResult& lx, Vec<Pair<usize, u32>>& 
         if (g.kind != 1) lx.runtime_demanded.back().second = lx.tokens.size() + out.size();
         if (g.c_shared) lx.c_shared_lib.push_back({from, lx.tokens.size() + out.size()});
     }
-    if (!ok) fatal("FTLC's standard library is damaged: reinstall FTLC");
+    if (!ok) fatal("forked-super-fast-comp's standard library is damaged: reinstall forked-super-fast-comp");
     if (lx.tokens.size() + out.size() + 1 > lx.tokens.capacity()) fatal("internal: token stream capacity exceeded");
     lx.tokens.insert(lx.tokens.end(), out.begin(), out.end());
     return out.size();
@@ -2577,7 +2577,7 @@ void place_library_tokens(void* load, const Token* unit, usize n, LexResult& lx)
     LibraryLoad& f = *static_cast<LibraryLoad*>(load);
     lx.lib_load = load;
     Filter flt{f, lx};
-    if (!flt.init()) fatal("FTLC's standard library is damaged: reinstall FTLC");
+    if (!flt.init()) fatal("forked-super-fast-comp's standard library is damaged: reinstall forked-super-fast-comp");
     flt.mark(unit, n);
     flt.load_to_fixpoint();
 #ifdef FTL_CHECKED

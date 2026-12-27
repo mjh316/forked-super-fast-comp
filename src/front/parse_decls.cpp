@@ -794,7 +794,7 @@ DeclSpec Parser::decl_spec_impl(Type* base) {
                     if (n == "_Thread_local" || n == "__thread"
                         || (n == "_Atomic" && peek(1).kind != Tok::LParen) || n == "_Noreturn" || n == "__restrict"
                         || n == "_Imaginary") {
-                        if (n == "_Imaginary" && !in_runtime()) fatal(t.loc(), "FTLC does not support imaginary "
+                        if (n == "_Imaginary" && !in_runtime()) fatal(t.loc(), "forked-super-fast-comp does not support imaginary "
                                                                       "types");
                         if (n == "_Thread_local" || n == "__thread") ds.is_tls = true;
                         if (n == "_Atomic") saw_atomic = true;
@@ -1261,7 +1261,7 @@ Expr* e = expression();
     if (bitint_loc.line) {
         if (bitint_w < (is_unsigned ? 1 : 2) || bitint_w > 128)
             fatal_printf(bitint_loc,
-                  bitint_w > 128 ? "FTLC does not support _BitInt(%lld): the widest _BitInt is 128 bits "
+                  bitint_w > 128 ? "forked-super-fast-comp does not support _BitInt(%lld): the widest _BitInt is 128 bits "
                                    "(BITINT_MAXWIDTH)"
                                  : "_BitInt(%lld): the width must be %s..128 (BITINT_MAXWIDTH)",
                   static_cast<long long>(bitint_w), is_unsigned ? "1" : "2");
@@ -2312,7 +2312,7 @@ void Parser::unchecked_assertion(usize from, usize to, const CeLast& failed) {
     SrcLoc at = toks_[from].loc();
     String text = diag_source_text(at, toks_[to - 1].loc());
     if (u32 n = diag_span_len(at, toks_[to - 1].loc())) diag_span(at, n);
-    warning(Warn::StaticAssertUnchecked, at, "static assertion not checked: FTLC cannot evaluate '{}'", text);
+    warning(Warn::StaticAssertUnchecked, at, "static assertion not checked: forked-super-fast-comp cannot evaluate '{}'", text);
 }
 
 String float_text(f64 d, bool single) {
@@ -5156,7 +5156,7 @@ void Parser::file_scope_asm() {
         const Entry* e = sym ? lookup(sym) : nullptr;
         if (e && e->kind == EntryKind::Var) {
             if (after_blob)
-                fatal(loc, "file-scope asm: label '{}' marks the end of the data before it: not supported by FTLC yet",
+                fatal(loc, "file-scope asm: label '{}' marks the end of the data before it: not supported by forked-super-fast-comp yet",
                       name);
             Var* v = static_cast<Var*>(e->p);
             if (Type* t = v->ty; t->kind == TypeKind::Array && t->count < 0 && t->base->size > 0 && !v->has_init)
@@ -5288,7 +5288,7 @@ void Parser::file_scope_asm() {
                 return;
             }
             if (visible(name))
-                fatal(loc, "file-scope asm: labels '{}' and '{}' name one address: not supported by FTLC yet",
+                fatal(loc, "file-scope asm: labels '{}' and '{}' name one address: not supported by forked-super-fast-comp yet",
                       name, l);
             name = l;
         } else if (name.empty() || visible(l)) {
@@ -5403,7 +5403,7 @@ void Parser::file_scope_asm() {
                        && dir != ".lcomm";
         if (now == Text && !code_bytes && dir != ".comm" && dir != ".lcomm") {
             if (dir == ".incbin")
-                fatal(loc, "file-scope asm: '{}' in a code section is not supported by FTLC yet", dir);
+                fatal(loc, "file-scope asm: '{}' in a code section is not supported by forked-super-fast-comp yet", dir);
             text_line(line);
             continue;
         }
@@ -5491,7 +5491,7 @@ void Parser::file_scope_asm() {
                 rest = trim(rest.substr(1));
             }
         } else {
-            fatal(loc, "file-scope asm directive '{}' is not supported by FTLC yet", dir);
+            fatal(loc, "file-scope asm directive '{}' is not supported by forked-super-fast-comp yet", dir);
         }
         if (code_bytes) {
             String b = ".byte ";
@@ -5504,7 +5504,7 @@ void Parser::file_scope_asm() {
     for (const String& l : unset_labels) text_line(l + ":");
     if (code_lines.empty()) return;
     if constexpr (!target_is_x64)
-        fatal(loc, "file-scope asm functions for target {} are not supported by FTLC yet", target_name());
+        fatal(loc, "file-scope asm functions for target {} are not supported by forked-super-fast-comp yet", target_name());
     String out;
     Vec<Pair<String, usize>> labels;
     usize code_align = 1, failed = 0;
@@ -8216,7 +8216,7 @@ Expr* Parser::aggregate_init(Expr* obj, Expr* list) {
         Expr* d = list->args()[i];
         if (i > d0 && !ty->sd->pos_init.line) ty->sd->pos_init = d->loc, ty->sd->desig_init = true;
         if (d->kind != ExprKind::Desig || !is_field_desig(d) || d->a->kind == ExprKind::Desig)
-            fatal(d->loc, "this designated initializer is not supported by FTLC yet");
+            fatal(d->loc, "this designated initializer is not supported by forked-super-fast-comp yet");
         usize fi = field_index(ty, u32(d->ival), d->loc);
         if (sfinae_ && !in_runtime() && !ty->sd->is_union && std::any_of(fa.begin() + fi, fa.end(), [](Expr* x) { return x; }))
             sfinae_fail_ = true;
@@ -9090,7 +9090,7 @@ Expr* Parser::new_expr(SrcLoc loc) {
         if (flat) {
             if (place || (list && !list->args().empty()))
                 fatal(loc, "an array new of arrays of a class with constructors or a destructor is not supported by "
-                      "FTLC yet");
+                      "forked-super-fast-comp yet");
             if (nothrow) {
                 Var* count = new_temp(long_type, loc);
                 Expr* made;

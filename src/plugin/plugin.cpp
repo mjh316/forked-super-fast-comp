@@ -11,7 +11,7 @@ static void check_registry() {
     if (done.exchange(true)) return;
     List v = all();
     for (const Plugin* p : v)
-        if (StringView(p->name) == "std" || StringView(p->name) == "ftlc")
+        if (StringView(p->name) == "std" || StringView(p->name) == "forked-super-fast-comp")
             fatal("plugin name '{}' is reserved", p->name);
     for (const Plugin* p : v)
         for (const char* t : p->literals)

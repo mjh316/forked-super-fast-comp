@@ -107,8 +107,8 @@ void attach_profile(Module& m, const String& path, StringView digest) {
     String d = describe(m, digest, n), file;
     read_regular_file(path, file);
     bool match = file.size() == d.size() + 8 * n && StringView(file).starts_with(d);
-    if (const char* e = std::getenv("FTLC_PGO_DEBUG"); e && *e)
-        std::fprintf(stderr, "ftlc: profile %s: %s\n", path.c_str(),
+    if (const char* e = std::getenv("FORKED_SUPER_FAST_COMP_PGO_DEBUG"); e && *e)
+        std::fprintf(stderr, "forked-super-fast-comp: profile %s: %s\n", path.c_str(),
                      match ? "used" : file.empty() ? "absent" : "ignored (not this program's)");
     if (!match) return;
     const char* c = file.data() + d.size();

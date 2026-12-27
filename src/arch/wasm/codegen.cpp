@@ -121,7 +121,7 @@ class FuncGen {
         alloca_off_.assign(usize(f_.next_id), 0);
         if (f_.has_call_hi) call_hi_.assign(usize(f_.next_id), nullptr);
         Vec<i32> cls(usize(f_.next_id), -1);
-        static const char* mode = std::getenv("FTLC_WASM_LOCALS");
+        static const char* mode = std::getenv("FORKED_SUPER_FAST_COMP_WASM_LOCALS");
         static const bool each = mode && std::strcmp(mode, "each") == 0;
         const bool each_value = each || f_.calls_setjmp;
         if (lex_options.optimize && !each_value) find_folded(), find_deferred();

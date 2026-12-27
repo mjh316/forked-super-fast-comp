@@ -1484,7 +1484,7 @@ void __ftl_thread_exit(void* r) {
 int __ftl_gettid(void) { return __ftl_wasi_pid; }
 long __ftl_futex_wait(volatile void* a, int v) {
   if (*(volatile int*)a != v) return -11;
-  __ftl_err_puts("ftlc runtime: deadlock: the program waits for another thread, and WebAssembly has only one\n");
+  __ftl_err_puts("forked-super-fast-comp runtime: deadlock: the program waits for another thread, and WebAssembly has only one\n");
   __builtin_trap();
 }
 long __ftl_futex_wait_ns(volatile void* a, int v, long ns) {

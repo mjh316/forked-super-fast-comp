@@ -99,7 +99,7 @@ static long __ftl_win_path(long d, long path, __ftl_u16* w) {
   else if (!strncmp(p, "/tmp", 4) && (!p[4] || p[4] == '/')) at = __ftl_win_temp(w), p += p[4] ? 5 : 4;
   else if (!strncmp(p, "/dev/shm/", 9) && !strchr(p + 9, '/')) {
     at = __ftl_win_temp(w), p += 9;
-    for (const char* s = "ftlc-shm."; *s; s++) w[at++] = (__ftl_u16)*s;
+    for (const char* s = "forked-super-fast-comp-shm."; *s; s++) w[at++] = (__ftl_u16)*s;
   } else if ((int)d != -100 && p[0] != '/' && p[0] != '\\' && p[1] != ':') {
     struct __ftl_win_fd* f = __ftl_win_of(d);
     if (!f) return -9;
@@ -1567,7 +1567,7 @@ long __FTL_NR_uname(long p, long, long, long, long, long) {
   memcpy(u, "Windows", 8);
   if (__k32_GetComputerNameW(w, &n)) __ftl_win_utf8(w, -1, u + 65, 65);
   snprintf(u + 130, 65, "%u.%u.%u", v.major, v.minor, v.build);
-  memcpy(u + 195, "FTLC", 5), memcpy(u + 260, "x86_64", 7);
+  memcpy(u + 195, "forked-super-fast-comp", 23), memcpy(u + 260, "x86_64", 7);
   return 0;
 }
 long __FTL_NR_getrandom(long p, long n, long, long, long, long) {

@@ -229,7 +229,7 @@ char* tmpnam(char* buf) {
     int k = 0;
     do { d[k++] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"[v % 62]; v /= 62; } while (v);
     char* q = b;
-    for (const char* p = "/tmp/ftlc"; *p; p++) *q++ = *p;
+    for (const char* p = "/tmp/file"; *p; p++) *q++ = *p;
     while (k) *q++ = d[--k];
     *q = 0;
     if (access(b, 0) != 0) return b;

@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
     std::time_t now = std::time(nullptr);
     char stamp[64];
     std::strftime(stamp, sizeof stamp, "%Y-%m-%d", std::localtime(&now));
-    auto path = std::filesystem::temp_directory_path() / "ftlc-train-app.txt";
+    auto path = std::filesystem::temp_directory_path() / "forked-super-fast-comp-train-app.txt";
     {
         std::ofstream out(path);
         out << text << '\n' << stamp << '\n';

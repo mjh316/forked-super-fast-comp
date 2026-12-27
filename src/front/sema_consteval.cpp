@@ -386,7 +386,7 @@ struct ConstEval {
     }
 
     [[gnu::noinline]] bool limit(const char* what) {
-        if (trace) stop(here(), String("constant evaluation exceeds FTLC's limit: ") + what);
+        if (trace) stop(here(), String("constant evaluation exceeds forked-super-fast-comp's limit: ") + what);
         return hard_fail();
     }
     usize freed = 0;

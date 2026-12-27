@@ -333,7 +333,7 @@ void __ftl_flush();
 void __ftl_err_puts(const char* s);
 [[noreturn, gnu::cold, gnu::noinline]] inline void __ftl_unresolved_end() {
   __ftl_flush();
-  __ftl_err_puts("ftlc runtime: decrementing the end of a range whose end is not an iterator: use ranges::next(begin, end)\n");
+  __ftl_err_puts("forked-super-fast-comp runtime: decrementing the end of a range whose end is not an iterator: use ranges::next(begin, end)\n");
   __builtin_trap();
 }
 template <class I, class P> struct __filter_it { using __ftl_unsz_it = void; static constexpr bool __ftl_lazy_v = __ftl_lazy_end<I>; using value_type = iter_value_t<I>;

@@ -329,7 +329,7 @@ struct locale {
     if (!n[0]) return __ftl_env_locale(0);
     if (!strcmp(n, "C.UTF-8") || !strcmp(n, "C.utf8")) return true;
     if (strcmp(n, "C") && strcmp(n, "POSIX"))
-      throw runtime_error(string("FTLC does not support named locales (\"") + n + "\")");
+      throw runtime_error(string("forked-super-fast-comp does not support named locales (\"") + n + "\")");
     return false;
   }
   locale(const locale& o) noexcept : __r(o.__r) {

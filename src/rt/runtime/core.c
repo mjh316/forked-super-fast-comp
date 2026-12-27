@@ -190,7 +190,7 @@ typedef int memory_order;
 
 __thread int errno;
 __attribute__((noinline, noreturn)) void __ftl_out_of_memory(void) {
-  __builtin_syscall(__FTL_NR_write, 2, (long)"ftlc runtime: out of memory\n", 28);
+  __builtin_syscall(__FTL_NR_write, 2, (long)"forked-super-fast-comp runtime: out of memory\n", 46);
   __builtin_syscall(__FTL_NR_exit_group, 134);
   __builtin_unreachable();
 }

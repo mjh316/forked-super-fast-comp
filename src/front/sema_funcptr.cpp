@@ -114,7 +114,7 @@ Expr* Parser::func_address(Func* f, SrcLoc loc) {
         return int_lit(-1, ptr(vt), loc);
     if (f->runtime && !in_runtime())
         if (StringView n = interner().name(f->name); n == "setjmp" || n == "sigsetjmp")
-            fatal(loc, "taking the address of '{}' (to call it through a pointer) is not supported by FTLC yet: call "
+            fatal(loc, "taking the address of '{}' (to call it through a pointer) is not supported by forked-super-fast-comp yet: call "
                        "it directly",
                   n);
     i64 id = func_id(f, vt);
@@ -729,7 +729,7 @@ Expr* Parser::apply_member_ptr(Expr* obj, bool via_ptr, Expr* pm, SrcLoc loc) {
     if (op->ty->is_class()) {
         Expr* c = user_conversion(op, ptr(mt->mem_of));
         if (!c) c = user_conversion(op, ptr(qual(mt->mem_of, Type::cv_const)));
-        if (!c) fatal(loc, "->* on a class object is not supported by FTLC yet");
+        if (!c) fatal(loc, "->* on a class object is not supported by forked-super-fast-comp yet");
         op = rvalue(c);
     }
     if (op->ty->kind != TypeKind::Ptr || !op->ty->base->is_class())
@@ -1015,7 +1015,7 @@ Expr* Parser::call_through_pointer(Expr* fp, Type* fty, Vec<Expr*>& args, SrcLoc
         for (Expr* x : args) {
             x = promote_vararg(decay(x));
             if (!x->ty->is_scalar())
-                fatal(x->loc, "FTLC does not support a struct, union, long double, complex or __int128 argument through a "
+                fatal(x->loc, "forked-super-fast-comp does not support a struct, union, long double, complex or __int128 argument through a "
                               "pointer to a function without a prototype");
             ps.push_back(x->ty->is_float() ? double_type : x->ty->is_ptr() ? ptr(void_type) : x->ty->size > 4 ? long_type : int_type);
             a.push_back(cast(x, ps.back()));
@@ -1614,10 +1614,10 @@ void Parser::warn_fp_casts() {
                    return g.first->name == s.fn->name && sig_key(visible_func_type(g.first)) == tk;
                }))
             continue;
-        diag_note("FTLC calls through a pointer of another function type only when both signatures are scalar: "
+        diag_note("forked-super-fast-comp calls through a pointer of another function type only when both signatures are scalar: "
                   "at most six integer and eight floating-point arguments, not variadic");
         warning(Warn::FunctionPointerCast, s.loc,
-                "a call through this pointer does not reach '{}' in FTLC and returns 0",
+                "a call through this pointer does not reach '{}' in forked-super-fast-comp and returns 0",
                 String(interner().name(s.fn->name)));
     }
 }

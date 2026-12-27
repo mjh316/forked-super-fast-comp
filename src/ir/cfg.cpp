@@ -399,7 +399,7 @@ void release_body(Function& f) {
     for (Block* b : f.blocks) {
         for (Inst* i : b->insts) {
             i->ops.release();
-#ifdef FTLC_ASAN_ARENA
+#ifdef FORKED_SUPER_FAST_COMP_ASAN_ARENA
             std::free(i);
 #else
             *reinterpret_cast<Inst**>(i) = fl.insts;
@@ -407,7 +407,7 @@ void release_body(Function& f) {
 #endif
         }
         b->~Block();
-#ifdef FTLC_ASAN_ARENA
+#ifdef FORKED_SUPER_FAST_COMP_ASAN_ARENA
         std::free(b);
 #else
         *reinterpret_cast<Block**>(b) = fl.blocks;
