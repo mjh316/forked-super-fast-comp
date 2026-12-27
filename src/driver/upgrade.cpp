@@ -56,7 +56,8 @@ inline int help() {
                 "  install the newest release, or <version> (newer or older)\n"
                 "  (downloads it with curl or wget; Linux and macOS)\n"
                 "  --check   %ssay whether a newer version exists; change nothing%s\n"
-                "  --force   %sreinstall this version, or install an older one%s\n",
+                "  --force   %sreinstall this version (or, with no <version>, a latest\n"
+                "            release older than this one)%s\n",
                 s.head, s.reset, usage_args, s.dim, s.reset, s.dim, s.reset);
     return 0;
 }

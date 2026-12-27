@@ -124,7 +124,7 @@ const IsaExtra isa_extras[] = {
     {"xop", "__FMA4__ __XOP__", "avx sse4a"},
 };
 static_assert(sizeof isa_extras / sizeof isa_extras[0] <= 64, "IsaState::extra: one bit per extra extension");
-constexpr u64 isa_default = 0xa68ffff;
+constexpr u64 isa_default = isa_haswell;
 
 const IsaFlag* isa_find_flag(StringView ext) {
     for (const IsaFlag& f : isa_flags)
@@ -137,44 +137,27 @@ u64 isa_native() {
     auto cpuid = [](u32 leaf, u32 sub, u32* r) {
         __asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(sub));
     };
-    u32 l0[4], l1[4], l7[4] = {}, l71[4] = {}, ld1[4] = {}, e0[4], e1[4] = {};
+    u32 l0[4], l1[4], l7[4] = {}, l71[4] = {}, ld1[4] = {}, e0[4], e1[4] = {}, e8[4] = {};
     cpuid(0, 0, l0);
     cpuid(1, 0, l1);
     if (l0[0] >= 7) cpuid(7, 0, l7), cpuid(7, 1, l71);
     if (l0[0] >= 13) cpuid(13, 1, ld1);
     cpuid(0x80000000u, 0, e0);
     if (e0[0] >= 0x80000001u) cpuid(0x80000001u, 0, e1);
+    if (e0[0] >= 0x80000008u) cpuid(0x80000008u, 0, e8);
     u64 xcr0 = 0;
     if (l1[2] >> 27 & 1) {
         u32 lo, hi;
         __asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
         xcr0 = u64(hi) << 32 | lo;
     }
-    bool os_avx = (xcr0 & 6) == 6, os_avx512 = (xcr0 & 0xE6) == 0xE6;
-    struct Bit { u64 ext; const u32* reg; int bit; };
-    const Bit bits[] = {
-        {Sse2, &l1[3], 26}, {Sse3, &l1[2], 0}, {Pclmul, &l1[2], 1}, {Ssse3, &l1[2], 9}, {Sse41, &l1[2], 19},
-        {Sse42, &l1[2], 20}, {Crc32, &l1[2], 20}, {Movbe, &l1[2], 22}, {Popcnt, &l1[2], 23}, {Aes, &l1[2], 25},
-        {Xsave, &l1[2], 26}, {Rdrnd, &l1[2], 30}, {Fsgsbase, &l7[1], 0}, {Bmi, &l7[1], 3}, {Bmi2, &l7[1], 8},
-        {Rdseed, &l7[1], 18}, {Adx, &l7[1], 19}, {Clflushopt, &l7[1], 23}, {Clwb, &l7[1], 24}, {Sha, &l7[1], 29},
-        {Pku, &l7[2], 3}, {Waitpkg, &l7[2], 5}, {Gfni, &l7[2], 8}, {Rdpid, &l7[2], 22}, {Movdiri, &l7[2], 27},
-        {Movdir64b, &l7[2], 28}, {Serialize, &l7[3], 14}, {Xsaveopt, &ld1[0], 0}, {Xsavec, &ld1[0], 1},
-        {Xsaves, &ld1[0], 3}, {Sahf, &e1[2], 0}, {Lzcnt, &e1[2], 5}, {Abm, &e1[2], 5}, {Sse4a, &e1[2], 6},
-        {Prfchw, &e1[2], 8},
-        {Avx, &l1[2], 28}, {Fma, &l1[2], 12}, {F16c, &l1[2], 29}, {Avx2, &l7[1], 5}, {Vaes, &l7[2], 9},
-        {Vpclmulqdq, &l7[2], 10}, {AvxVnni, &l71[0], 4},
-    };
-    u64 isa = 0;
-    for (const Bit& b : bits)
-        if (*b.reg >> b.bit & 1) isa |= b.ext;
-    if (!os_avx) isa &= ~(Avx | Fma | F16c | Avx2 | Vaes | Vpclmulqdq | AvxVnni);
-    u32 b7 = l7[1], c7 = l7[2];
-    if (os_avx512 && (b7 & 0xD0030000u) == 0xD0030000u) {
-        isa |= Avx512;
-        if ((c7 & 0x5042u) == 0x5042u && (b7 >> 21 & 1)) isa |= Avx512Icl;
-        if (c7 >> 11 & 1) isa |= Avx512Vnni;
-        if (l71[0] >> 5 & 1) isa |= Avx512Bf16;
-    }
+    const u32 w[10] = {l1[3], l1[2], l7[1], e1[2], l7[2], l7[3], e1[3], e8[1], ld1[0], l71[0]};
+    u64 isa = 0, gone = 0;
+    for (const IsaCpuid& b : isa_cpuid)
+        (w[b.word] >> b.bit & 1 ? isa : gone) |= b.ext;
+    isa &= ~gone;
+    if ((xcr0 & 6) != 6) isa &= ~(isa_ymm_state | isa_zmm_state);
+    if ((xcr0 & 0xE6) != 0xE6 || !(isa & Avx512)) isa &= ~isa_zmm_state;
     return isa;
 #else
     return isa_default;
@@ -296,12 +279,18 @@ String isa_predefs(u64 isa) {
 
 u64 pragma_target_isa(StringView src, u64 isa) {
     if constexpr (Ftl::arch_info.arch != Ftl::Arch::X64) return isa;
-    for (usize p = src.find("#pragma GCC target"); p != StringView::npos; p = src.find("#pragma GCC target", p + 1)) {
+    int pushed = 0;
+    for (usize p = src.find("#pragma GCC "); p != StringView::npos; p = src.find("#pragma GCC ", p + 1)) {
+        StringView word = src.substr(p + 12, 12);
+        if (word.starts_with("push_options")) ++pushed;
+        if (word.starts_with("pop_options") && pushed) --pushed;
+        if (!word.starts_with("target")) continue;
         usize a = src.find('"', p), e = src.find('\n', p);
         if (a == StringView::npos || a > e) continue;
         usize b = src.find('"', a + 1);
         if (b == StringView::npos || b > e) continue;
         for (StringView item : Ftl::split(src.substr(a + 1, b - a - 1), ',')) {
+            if (pushed && !item.starts_with("no-")) continue;
             IsaState s{isa};
             if (item.starts_with("arch=")) {
                 if (s.apply("-m" + String(item))) isa |= s.base;

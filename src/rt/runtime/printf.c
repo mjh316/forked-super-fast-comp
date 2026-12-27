@@ -22,7 +22,6 @@ __attribute__((noinline)) static void __ftl_put_unknown_spec(int flags, int widt
   *w++ = (char)c;
   __ftl_put_str(t, w - t);
 }
-static __thread int __ftl_fmt_fail;
 __thread void* __ftl_fmtw;
 #define __FTL_FMTW(...) ((long (*)(const char*, int, int, int, int, int))__ftl_fmtw)(__VA_ARGS__)
 static int __ftl_fmt_count(long n) {
@@ -56,6 +55,7 @@ static char* __ftl_pos_arg(const char* p, char* base, const char** f) {
   return base + off;
 }
 void __ftl_vformat_out(const char* f, char* ap) {
+  __ftl_fmt_fail = 0;
   const char* f0 = f;
   char *base = ap, *seq = 0;
   while (*f) {
@@ -274,6 +274,7 @@ struct __ftl_sink_save {
 };
 __attribute__((noinline)) void __ftl_sink_open(void* save, char* buf, unsigned long n) {
   struct __ftl_sink_save* s = save;
+  __ftl_fmt_fail = 0;
   __ftl_sinit(&s->t);
   s->cap = __ftl_cap, s->sink = __ftl_sink_cap, s->p = __ftl_sink_p, s->room = __ftl_sink_room, s->n = __ftl_sink_n;
   s->size = n;
@@ -387,7 +388,7 @@ static int __ftl_fbuf_write_line(long fd, struct __ftl_stream* rf, const char* p
   long k = n;
   while (k > 0 && p[k - 1] != '\n') k--;
   if (!__ftl_fbuf_write_locked(fd, rf, p, k)) return 0;
-  if (k) __ftl_wflush(fd, rf);
+  if (k && __ftl_wflush(fd, rf)) return -1;
   if (k < n) __ftl_fbuf_write_locked(fd, rf, p + k, n - k);
   return 1;
 }
@@ -431,7 +432,8 @@ long __ftl_fd_write(FILE* fp, const char* p, long n) {
     __ftl_std_err |= 2;
     return w > 0 ? w : 0;
   }
-  if (__ftl_fbuf_write(fd, p, n)) return n;
+  int t = __ftl_fbuf_write(fd, p, n);
+  if (t) return t > 0 ? n : 0;
   __ftl_before_stderr();
   struct __ftl_stream* rf = __ftl_rf(fp);
   if (rf) {
@@ -478,6 +480,7 @@ struct __ftl_fprint_save {
 };
 __attribute__((noinline)) void __ftl_fprint_open(void* save) {
   struct __ftl_fprint_save* s = save;
+  __ftl_fmt_fail = 0;
   __ftl_sinit(&s->t);
   s->cap = __ftl_cap;
   __ftl_cap = &s->t;

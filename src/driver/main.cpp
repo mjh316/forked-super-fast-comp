@@ -61,8 +61,15 @@ String make_quote(StringView s) {
 }
 String (*plan_find)(void*, u32, StringView, bool) = nullptr;
 Vec<String> embed_deps;
+Vec<String> embed_dirs;
 String find_noting_embeds(void* plan, u32 file, StringView name, bool angled) {
     String path = plan_find(plan, file, name, angled);
+    if (path.empty() && !name.starts_with("/"))
+        for (const String& d : embed_dirs)
+            if (struct stat st; stat((d + "/" + String(name)).c_str(), &st) == 0 && !S_ISDIR(st.st_mode)) {
+                path = d + "/" + String(name);
+                break;
+            }
     if (!path.empty()) embed_deps.push_back(path);
     return path;
 }
@@ -89,7 +96,8 @@ struct WpArgs {
 
 void response_args(const char* a, Vec<char*>& out, int depth) {
     String text;
-    if (a[0] == '@' && a[1] && depth < 16) {
+    if (a[0] == '@' && a[1] && depth >= 16) Ftl::fatal("too many nested @-files (a loop?): '%s'", a + 1);
+    if (a[0] == '@' && a[1]) {
         if (Ftl::read_regular_file(a + 1, text, 0, true)) {
             Vec<String> words;
             String w;
@@ -227,13 +235,18 @@ struct Options {
     Vec<Pair<String, String>> macro_prefix_map;
     u64 isa = 0;
     u64 max_memory = 0;
-    int opt_level = 0;
-    bool level_default = false;
-    bool deps_only = false;
-    u32 quote_count = 0;
-    u32 system_from = 0;
+    i64 c_stdc_version = 202311;
     enum class Lang : i8 { ByExtension, C, Cxx, Asm, AsmCpp };
     Vec<Lang> input_langs;
+    String facts;
+    String p1689_file, p1689_target;
+    String plugin_out;
+    String profile, pgo_train;
+    int opt_level = 0;
+    u32 quote_count = 0;
+    u32 system_from = 0;
+    bool level_default = false;
+    bool deps_only = false;
     Lang lang = Lang::ByExtension;
     bool cxx26 = false;
     Ftl::FixMode fix = Ftl::FixMode::Off;
@@ -241,9 +254,9 @@ struct Options {
     Tri contracts_on = Tri::Default;
     u8 contracts = Ftl::ContractEnforce;
     Tri x87_long_double = Tri::Default;
+    u8 pic = 0, pie = 0;
     bool reactor = false;
     bool c_before_c23 = false;
-    i64 c_stdc_version = 202311;
     bool gnu89_inline = false;
     bool compile_only = false;
     bool syntax_only = false;
@@ -260,15 +273,11 @@ struct Options {
     bool emit_ir = false;
     bool time_phases = false;
     bool time_json = false;
-    String facts;
-    String p1689_file, p1689_target;
     bool strict_std = false;
     LinkFlags link;
     bool zmm = false;
     bool plugin_trace = false;
     enum class Pgo : u8 { None, Generate, Use } pgo = Pgo::None;
-    String plugin_out;
-    String profile, pgo_train;
 };
 
 static void wasm_link_options(Options& o, const String& a, Vec<String>& warnings) {
@@ -419,8 +428,8 @@ constexpr Pair<const char*, const char*> help_topics[] = {
      "-funsigned-char\tplain char is unsigned\n"
      "-fwrapv\tsigned overflow wraps around\n"
      "-fno-strict-aliasing\taccesses through other types may alias\n"
-     "-fstrict-std\tfollow libstdc++ and glibc in more of what the\n"
-     "\tstandard leaves open (hash order, ...)\n"
+     "-fstrict-std\tgive libstdc++'s hash values and glibc's random\n"
+     "\tnumber sequence (the standard leaves both open)\n"
      "-fno-gnuc-macros\tdo not define __GNUC__ and the other GCC macros\n"
      "-fcontracts\tC++26 contracts (experimental)\n"
      "-pthread\tdefine _REENTRANT (threads need nothing else)\n"},
@@ -514,11 +523,12 @@ String target_topic() {
         "-fx87-long-double\tlong double is the x87 80-bit type\n",
         "-march=<cpu>\taccepted and ignored: the code is for ARMv8.1\n"
         "\twith LSE atomics\n",
-        "-mexec-model=reactor\tbuild a module without main: the host calls\n"
-        "\t_initialize, then the exports\n"
-        "-Wl,--max-memory=<bytes>\tthe most memory the module may grow to\n"
-        "-Wl,--export=<name>\texport the function <name> from the module\n"
-        "\tthe engine needs memory64, simd128 and (-O3) tail calls\n");
+        String("-mexec-model=reactor\tbuild a module without main: the host calls\n"
+               "\t_initialize, then the exports\n"
+               "-Wl,--max-memory=<bytes>\tthe most memory the module may grow to\n"
+               "-Wl,--export=<name>\texport the function <name> from the module\n") +
+            (Ftl::target_ptr_size == 8 ? "\tthe engine needs memory64, simd128 and (-O3) tail calls\n"
+                                       : "\tthe engine needs simd128 and (-O3) tail calls\n"));
     t += "-fsanitize=undefined\tcheck for undefined behavior while the program\n"
          "\truns (gcc's checks and names)\n"
          "-ftrapv\tsigned overflow ends the program\n"
@@ -828,7 +838,8 @@ bool takes_value(StringView a) {
     return a == "-o" || a == "-x" || a == "-I" || a == "-j" || a == "-l" || a == "-L" || a == "-MF" || a == "-MT" || a == "-MQ"
         || a == "-isystem" || a == "-iquote" || a == "-idirafter" || a == "-D" || a == "-U" || a == "-include"
         || a == "--color" || a == "--colour" || a == "-Xlinker" || a == "-Xassembler" || a == "--param"
-        || a == "--pgo-train" || (Ftl::target_os_macos && (a == "-arch" || a == "-isysroot"));
+        || a == "--pgo-train" || a == "--embed-directory"
+        || (Ftl::target_os_macos && (a == "-arch" || a == "-isysroot"));
 }
 
 int asm_extension(StringView path) {
@@ -927,16 +938,7 @@ Options parse_args(int argc, char** argv) {
             o.preprocess = o.deps = o.deps_only = true, o.user_deps = a == "-MM";
         else if (a.starts_with("-fdeps-file=")) o.p1689_file = a.substr(12);
         else if (a.starts_with("-fdeps-target=")) o.p1689_target = a.substr(14);
-        else if (a == "-fPIC" || a == "-fpic" || a == "-fPIE" || a == "-fpie" || a == "-fno-PIC" || a == "-fno-pic"
-                 || a == "-fno-PIE" || a == "-fno-pie") {
-            // (The code is the same, but headers ask for the macros: the last of these options counts.)
-            String v = a.starts_with("-fno-") ? "" : a[2] == 'P' ? "2" : "1";
-            o.predefs += "#undef __PIC__\n#undef __pic__\n#undef __PIE__\n#undef __pie__\n";
-            bool pie = a.ends_with("IE") || a.ends_with("ie");
-            for (const char* m : {"PIC", "pic", "PIE", "pie"})
-                if (!v.empty() && (pie || m[2] == 'C' || m[2] == 'c'))
-                    o.predefs += String("#define __") + m + "__ " + v + "\n";
-        } else if (a == "-fno-exceptions" || a == "-fexceptions") Ftl::lex_options.no_exceptions = a[2] == 'n';
+        else if (a == "-fno-exceptions" || a == "-fexceptions") Ftl::lex_options.no_exceptions = a[2] == 'n';
         else if (a == "-fchar8_t" || a == "-fno-char8_t") char8 = a == "-fchar8_t";
         else if (a == "-fno-rtti" || a == "-frtti") Ftl::lex_options.no_rtti = a[2] == 'n';
         else if (a == "-fmodules-ts" || a == "-fmodule-only" || a.starts_with("-fdeps-format=") || a.starts_with("-fmodule-mapper="))
@@ -1055,6 +1057,11 @@ Options parse_args(int argc, char** argv) {
         } else if (a.starts_with("-f")) {
             if (a == "-fno-omit-frame-pointer" || a == "-fomit-frame-pointer") o.link.frame_pointer = a[2] == 'n';
             const AcceptedOption* e = accepted_f_option(a);
+            if (StringView p = StringView(a).substr(a.starts_with("-fno-") ? 5 : 2);
+                p == "pic" || p == "PIC" || p == "pie" || p == "PIE") {
+                o.pic = a[2] == 'n' ? 0 : p[1] == 'I' ? 2 : 1, o.pie = p[2] == 'e' || p[2] == 'E' ? o.pic : 0;
+                if (o.pic) note_no_effect(a + " has no effect: forked-super-fast-comp's executables load at a fixed address");
+            }
             if (a == "-fopenmp-simd" || a == "-fno-openmp-simd") continue;
             if (a == "-fopenmp" || a == "-fopenacc" || a.starts_with("-fopenmp-"))
                 option_error("'%s': forked-super-fast-comp does not support OpenMP or OpenACC", a.c_str());
@@ -1068,7 +1075,10 @@ Options parse_args(int argc, char** argv) {
                  && a != "-gpubnames")
             o.link.debug = a != "-g0";
         else if (a.starts_with("-mtls-dialect=") || a == "-momit-leaf-frame-pointer"
-                 || a == "-mno-omit-leaf-frame-pointer")
+                 || a == "-mno-omit-leaf-frame-pointer"
+                 || (Ftl::target_is_x64 && (a == "-mavx256-split-unaligned-load" || a == "-mavx256-split-unaligned-store"
+                                            || a == "-mno-avx256-split-unaligned-load"
+                                            || a == "-mno-avx256-split-unaligned-store")))
             continue;
         else if (a == "-pie" || a == "-static-pie")
             note_no_effect(a + " has no effect: forked-super-fast-comp's executables load at a fixed address");
@@ -1086,7 +1096,11 @@ Options parse_args(int argc, char** argv) {
         } else if (a == "--emit-ir") o.emit_ir = true;
         else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
             o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
-        else if (a.starts_with("-D") || a.starts_with("-U")) {
+        else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
+                 || (a == "--embed-directory" && i + 1 < argc)) {
+            String d = a.find('=') != String::npos ? a.substr(a.find('=') + 1) : String(argv[++i]);
+            if (!d.empty() && !contains(embed_dirs, canonical_path(d))) embed_dirs.push_back(canonical_path(d));
+        } else if (a.starts_with("-D") || a.starts_with("-U")) {
             String d = a.size() > 2 ? a.substr(2) : (i + 1 < argc ? argv[++i] : "");
             if (d.empty()) option_error("'%s': missing macro name", a.c_str());
             {
@@ -1211,7 +1225,7 @@ Options parse_args(int argc, char** argv) {
                        a.c_str());
         else if (a == "-m32" || a == "-mx32" || a == "-m16")
             option_error("'%s': this forked-super-fast-comp writes %d-bit programs only", a.c_str(), Ftl::arch_info.ptr_size * 8);
-        else if (a == "-nostdlib" || a == "-nodefaultlibs" || a == "-nostartfiles")
+        else if (a == "-nostdlib" || a == "-nostdlib++" || a == "-nodefaultlibs" || a == "-nostartfiles")
             option_error("'%s': forked-super-fast-comp does not support it: every program gets forked-super-fast-comp's own C and C++ runtime",
                        a.c_str());
         else if (a[0] == '-' && a.size() > 1) {
@@ -1329,6 +1343,9 @@ Options parse_args(int argc, char** argv) {
     if (Ftl::target_has_stack_protector && (o.link.ssp || o.link.ssp_strong || o.link.ssp_all))
         o.predefs.insert(0, o.link.ssp_all ? "#define __SSP_ALL__ 2\n"
                             : o.link.ssp ? "#define __SSP__ 1\n" : "#define __SSP_STRONG__ 3\n");
+    if (o.pic)
+        o.predefs.insert(0, std::format("#define __pic__ {0}\n#define __PIC__ {0}\n", int(o.pic))
+                                + (o.pie ? std::format("#define __pie__ {0}\n#define __PIE__ {0}\n", int(o.pie)) : ""));
     if (o.link.unsigned_char != !Ftl::arch_info.char_signed)
         o.predefs = (o.link.unsigned_char ? "#define __CHAR_UNSIGNED__ 1\n" : "#undef __CHAR_UNSIGNED__\n") + o.predefs;
     return o;
@@ -2057,6 +2074,7 @@ String serialize_unit(const Unit& u) {
         put_field(out, "san", std::to_string(Ftl::sanitize.checks) + " " + std::to_string(Ftl::sanitize.abort) + " "
                                   + (Ftl::sanitize.trap ? "1" : "0") + (Ftl::sanitize.cxx20_shift ? "1" : "0"));
     for (const String& d : u.include_dirs) put_field(out, "incdir", d);
+    for (const String& d : embed_dirs) put_field(out, "embeddir", d);
     put_field(out, "mode", std::to_string(u.c_stdc_version) + " " + (u.c_before_c23 ? "1" : "0") + (u.gnu89_inline ? "1" : "0")
                                + std::to_string(u.x87_long_double) + (u.zmm ? "1" : "0"));
     for (const auto& [from, to] : u.macro_prefix_map) put_field(out, "pmfrom", from), put_field(out, "pmto", to);
@@ -2099,6 +2117,9 @@ bool deserialize_unit(StringView in, Unit& u) {
             if (*end == ' ' && end[1]) Ftl::sanitize.trap |= end[1] == '1', Ftl::sanitize.cxx20_shift |= end[2] == '1';
         }
         else if (key == "incdir") u.include_dirs.push_back(std::move(v));
+        else if (key == "embeddir") {
+            if (!contains(embed_dirs, v)) embed_dirs.push_back(std::move(v));
+        }
         else if (key == "mode") {
             char* end = nullptr;
             u.c_stdc_version = std::strtoll(v.c_str(), &end, 10);
@@ -2902,10 +2923,6 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             });
         }
         Ftl::set_line_map(user_map);
-        Vec<String> compiled;
-        for (const Unit& u : *units)
-            if (!u.fresh) compiled.push_back(u.shown.empty() ? u.path : u.shown);
-        diag_set_compiled_files(std::move(compiled));
         parse_setup.main_lines = &main_lines;
         parse_setup.foreign_lines = &foreign_main_lines;
     } else {
@@ -3039,7 +3056,8 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     }
     lex_options.files = !plan.first_line.empty() ? &plan : nullptr;
     lex_options.defer_macros = deferred ? StringView(all_intrinsic_macros()) : StringView();
-    if ((opt.deps || object) && lex_options.files) plan_find = exchange(plan.find, &find_noting_embeds);
+    if ((opt.deps || object || !embed_dirs.empty()) && lex_options.files)
+        plan_find = exchange(plan.find, &find_noting_embeds);
     if (lex_options.files) diag_set_end_lines(&plan.end_lines);
     struct LineMarks {
         explicit LineMarks(const Vec<Ftl::LineMark>* m) { Ftl::diag_set_line_marks(m); }
@@ -3233,7 +3251,14 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         String id = FORKED_SUPER_FAST_COMP_SRC_DIGEST;
 #endif
         if (opt.pgo == Options::Pgo::Generate) IR::instrument_profile(mod, path, id);
-        else IR::attach_profile(mod, path, id);
+        else if (int got = IR::attach_profile(mod, path, id); got && !Ftl::diag_no_warnings()) {
+            String shown = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
+            Ftl::diag_driver_message(false, "-fprofile-use: " + shown
+                                                + (got == 1 ? ": no profile: the result is the plain build"
+                                                            : ": the profile does not match this program (its source "
+                                                              "or the compiler changed since it was recorded): "
+                                                              "ignored; record it again with -fprofile-generate"));
+        }
     }
     if (lo.reached) report_unused_functions(prog, reached);
     if (undefined_uses.empty()) release_ast();
@@ -3281,7 +3306,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     if (inline_notes) report_inline_notes(prog, IR::take_inline_notes());
     for (const IR::Function* f : mod.funcs)
         if (u64 at = f->asm_impossible_at)
-            error(SrcLoc{u32(at >> 24), u32(at & 0xffffff)}, "impossible constraint in 'asm'");
+            error(SrcLoc{u32(at >> 24), u32(at & 0xffffff)}, "{}", asm_invalid_message(at));
     if (diag_errors()) diag_finish();
     if (!undefined_uses.empty()) {
         erase_if(undefined_uses, [](const IR::UndefinedUse& u) { return !u.irf->undefined_called; });
@@ -3697,6 +3722,7 @@ int compile_main(Options& opt) {
             setenv("FORKED_SUPER_FAST_COMP_PROFILE", prof.c_str(), 1);
             int status = Run::exit_status(Run::spawn({"/bin/sh", "-c", cmd}, -1, -1, -1, 0));
             unsetenv("FORKED_SUPER_FAST_COMP_PROFILE");
+            if (access(prof.c_str(), F_OK) != 0) use.pgo = Options::Pgo::None;
             if (access(prof.c_str(), F_OK) != 0 && !Ftl::diag_no_warnings())
                 Ftl::diag_driver_message(false, "--pgo-train: the training run wrote no profile (exit " + std::to_string(status)
                                                     + "; did the program end with _exit?): the result is the plain build");
@@ -3811,6 +3837,11 @@ int compile_main(Options& opt) {
     if (!sources || all_w) {
         Ftl::diag_set_no_warnings(true);
         Ftl::Plugin::link_warnings = !all_w;
+    } else {
+        Vec<String> quiet;
+        for (const Unit& u : units)
+            if (!u.fresh) quiet.push_back(u.shown.empty() ? u.path : u.shown);
+        Ftl::diag_set_quiet_files(std::move(quiet));
     }
     return compile(opt, &units, nullptr);
 }

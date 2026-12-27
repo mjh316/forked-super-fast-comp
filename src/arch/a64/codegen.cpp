@@ -320,7 +320,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
         for (Inst* i : insts_of(f_)) {
             if (i->dead) continue;
             auto tls = [&](const Inst* g) { return tls_global(g); };
-            if (is_asm(i, AsmOp::ReturnAddr) || is_asm(i, AsmOp::StackPtr) || tls(i) || any_of(i->ops, tls))
+            if (is_asm(i, AsmOp::ReturnAddr) || is_asm(i, AsmOp::FrameAddr) || tls(i) || any_of(i->ops, tls))
                 needs_fp_ = true;
             if (i->op == Op::Alloca) align_ = max(align_, i->align()), alloca = true;
         }
@@ -1087,7 +1087,8 @@ class FuncGen : public FuncAlloc<FuncGen> {
             u32 d = dbl_of(x->ty);
             bool zero = y->op == Op::FConst && y->fimm == 0;
             u32 b = zero ? 0 : F(y, FS1), a = F(x, FS0);
-            a_.ins(zero ? fcmp(d, a, 0) | 8 : fcmp(d, a, b));
+            u32 w = c->op == Op::FEq || c->op == Op::FNe ? fcmp(d, a, b) : fcmpe(d, a, b);
+            a_.ins(zero ? w | 8 : w);
             return cond_of(c->op);
         }
         if (skip_[x->id] == Fold::Operand) {
@@ -1664,7 +1665,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
             case AsmOp::Nop: a_.ins(nop()); break;
             case AsmOp::Mfence:
             case AsmOp::Barrier: a_.ins(dmb_ish()); break;
-            case AsmOp::StackPtr: a_.ins(mov_sp(X0, SP)); break;
+            case AsmOp::FrameAddr: a_.ins(mov_sp(X0, FP)); break;
             case AsmOp::ThreadPtr: target_os_macos ? thread_ptr(X0, S1) : a_.ins(mrs_tpidr(X0)); break;
             case AsmOp::ReturnAddr: a_.ins(ldst_uimm(3, 1, false, X0, FP, 8)); break;
             case AsmOp::AtomicLoad: a_.ins(plain ? ldst_uimm(size, 1, false, X0, 1, 0) : ldar(size, X0, 1)); break;
@@ -1929,7 +1930,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
             case Op::FMin:
             case Op::FMax: {
                 u32 d = D(i, FS0), a = F(x, FS0), b = F(i->ops[1], FS1);
-                a_.ins(fcmp(dbl_of(i->ty), a, b));
+                a_.ins(fcmpe(dbl_of(i->ty), a, b));
                 a_.ins(fcsel(dbl_of(i->ty), d, a, b, i->op == Op::FMin ? MI : GT));
                 return done(i, d);
             }

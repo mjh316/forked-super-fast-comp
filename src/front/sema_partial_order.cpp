@@ -76,7 +76,7 @@ struct PartialOrder {
     }
 };
 
-int Parser::more_specialized(const Func* a, const Func* b, usize drop_a, usize drop_b) {
+int Parser::more_specialized(const Func* a, const Func* b, usize drop_a, usize drop_b, usize args_a, usize args_b) {
     auto tmpl_of = [&](const Func* f) -> TemplateDef* {
         if (f->inst_of) return f->inst_of;
         if (f->cls && f->cls->is_struct())
@@ -88,8 +88,9 @@ int Parser::more_specialized(const Func* a, const Func* b, usize drop_a, usize d
     if (!ta || !tb || (has_this(a) != has_this(b) && !static_member(a) && !static_member(b))) return 0;
     if (conversion_fn(a) && conversion_fn(b)) return conversion_more_specialized(ta, tb);
     if (a->ty->params.size() < a->hidden + drop_a || b->ty->params.size() < b->hidden + drop_b) return 0;
-    return more_specialized(ta, tb, a->ty->params.size() - a->hidden - drop_a, b->ty->params.size() - b->hidden - drop_b,
-                            drop_a, drop_b);
+    usize na = a->ty->params.size() - a->hidden - drop_a, nb = b->ty->params.size() - b->hidden - drop_b;
+    if (args_a >= drop_a && args_b >= drop_b) na = min(na, args_a - drop_a), nb = min(nb, args_b - drop_b);
+    return more_specialized(ta, tb, na, nb, drop_a, drop_b);
 }
 int Parser::conversion_more_specialized(TemplateDef* ta, TemplateDef* tb) {
     if (ta == tb || !ta->pattern || !tb->pattern) return 0;
@@ -214,9 +215,28 @@ int Parser::partial_spec_order(TemplateDef* td, TemplateDef* x, TemplateDef* y) 
             else out.push_back(ntv_type(t.value, nullptr, t.vph));
         }
     };
+    auto with_defaults = [&](Type* t) {
+        TemplateDef* d = t->kind == TypeKind::Dep ? t->tmpl : nullptr;
+        if (!d || d->ttp_index >= 0 || d->is_alias || t->params.size() >= d->params.size()) return t;
+        Vec<TArg> args;
+        for (Type* q : t->params) {
+            if (!q || (q->kind == TypeKind::Void && !Deduction::is_value(q)) || is_arg_pack(q)) return t;
+            args.push_back(Deduction::is_value(q) ? Deduction::elem_targ(q) : TArg{q});
+        }
+        for (usize i = args.size(); i < d->params.size(); ++i)
+            if (d->params[i].is_pack || !d->params[i].dflt_pos) return t;
+        Override in_pat(in_pattern_, true);
+        args = template_args(d, std::move(args));
+        Type* r = instantiate_class(d, std::move(args));
+        return r && r->kind == TypeKind::Dep && r->tmpl == d && r->params.size() == d->params.size() ? r : t;
+    };
     Vec<Type*> tx, ty;
     types(*px, tx);
     types(*py, ty);
+    for (usize i = 0; i < tx.size() && i < ty.size(); ++i)
+        if (tx[i]->kind == TypeKind::Dep && ty[i]->kind == TypeKind::Dep && tx[i]->tmpl && tx[i]->tmpl == ty[i]->tmpl
+            && tx[i]->params.size() != ty[i]->params.size())
+            tx[i] = with_defaults(tx[i]), ty[i] = with_defaults(ty[i]);
     bool x_ge = PartialOrder::deduces(*this, ty, tx, nullptr), y_ge = PartialOrder::deduces(*this, tx, ty, nullptr);
     if (x_ge != y_ge) return x_ge ? 1 : -1;
     if (!x_ge) return 0;

@@ -506,8 +506,8 @@ int Parser::qual_chain_slow(usize k, usize* end, int ns) const {
     }
     while (peek(k).kind == Tok::Ident && peek(k + 1).kind == Tok::ColonColon) {
         u32 s = peek(k).sym;
-        const Entry* own_std = s == S_std && ns > 0 ? lookup_in(u32(ns), s, false) : nullptr;
-        if ((s == S_std && !(own_std && own_std->kind == EntryKind::Namespace && !own_std->rt))
+        const Entry* own_std = s == S_std && ns > 0 ? lookup_in(u32(ns), s) : nullptr;
+        if ((s == S_std && !(own_std && own_std->kind == EntryKind::Namespace))
             || (is_ident(S_npos, k + 2) &&
                 peek(k + 3).kind != Tok::LParen && !own_npos(k, ns))) {
             if (ns < 0) ns = -2;
@@ -714,15 +714,6 @@ again:
         if (x.unit && !take_unseen && entry_unseen(x)) [[unlikely]] {
             left_out = true;
             continue;
-        }
-        if (x.kind == EntryKind::Func && !take_unseen && !x.rt && static_cast<Func*>(x.p)->hidden_in) {
-            // (Friends defined in a class are found by argument-dependent lookup only.)
-            bool only = true;
-            for (const Func* f = static_cast<Func*>(x.p); f && only; f = f->next_overload) only = f->hidden_in;
-            if (only) {
-                left_out = true;
-                continue;
-            }
         }
         int r = x.rt && !ns_effective(x.ns) ? lib_rank(sym) : ns_rank(x.ns);
         if (!x.rt && in_runtime() && r >= 0) r += 1 << 20;
@@ -964,12 +955,11 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         && stack.back().ns == cur_ns_ && stack.back().kind == EntryKind::Template && !stack.back().rt
         && !static_cast<TemplateDef*>(stack.back().p)->is_class && static_cast<Type*>(p)->is_struct())
         return;
-    if (!cxx() && kind == EntryKind::Type && (value == 0 || value == 1) && !stack.empty()
-        && (c_enum(static_cast<Type*>(p)) || (value == 1 && stack.back().kind == EntryKind::Type))
+    if (!cxx() && kind == EntryKind::Type && c_enum(static_cast<Type*>(p)) && !stack.empty()
         && stack.back().depth == depth() && !stack.back().rt
         && (stack.back().kind == EntryKind::Var || stack.back().kind == EntryKind::EnumConst
             || stack.back().kind == EntryKind::Func
-            || (stack.back().kind == EntryKind::Type && !c_tag_entry(stack.back()) && !in_runtime()))) {
+            || (stack.back().kind == EntryKind::Type && value == 1 && stack.back().value == 0 && stack.back().p != p))) {
         Entry top = take_back(stack);
         declare_checked(sym, kind, p, value, loc);
         table_[sym].push_back(top);
@@ -978,8 +968,11 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
     bool no_conflict = cxx() && (kind == EntryKind::Var || kind == EntryKind::EnumConst) && !stack.empty()
         && stack.back().kind == EntryKind::Type && class_body_depth_ == 0 && (!stack.back().rt || in_runtime())
         && class_head_name(static_cast<Type*>(stack.back().p), sym);
-    no_conflict |= !cxx() && (kind == EntryKind::Var || kind == EntryKind::EnumConst) && !stack.empty()
-        && stack.back().kind == EntryKind::Type && !stack.back().rt && c_enum_tags_.contains(sym)
+    no_conflict |= !cxx()
+        && (kind == EntryKind::Var || kind == EntryKind::EnumConst
+            || (kind == EntryKind::Type && value == 0 && !stack.empty() && stack.back().value == 1
+                && stack.back().p != p))
+        && !stack.empty() && stack.back().kind == EntryKind::Type && !stack.back().rt && c_enum_tags_.contains(sym)
         && c_enum_tags_[sym] == stack.back().p;
     no_conflict |= kind == EntryKind::Var && decl_internal_ && depth() == 0 && !stack.empty()
         && stack.back().kind == EntryKind::Var
@@ -1022,7 +1015,6 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         && !(class_body_depth_ == 0 && stack.back().member)
         && !(view_filter_ && stack.back().kind == EntryKind::EnumConst && view_hides(stack.back().p, true)
              && in_tu_main(loc.line ? loc : peek().loc()))
-        && !(!cxx() && !in_runtime() && kind == EntryKind::Type && value != 1 && c_tag_entry(stack.back()))
         && !(replaced_class_ && stack.back().p == replaced_class_)
         && !member_shadow && !no_conflict && !(kind == EntryKind::Var && foreign_outer_auto(stack.back()))
         && !(cxx() && kind == EntryKind::Var && stack.back().kind == EntryKind::Var && depth() > 0
@@ -1139,9 +1131,9 @@ const Entry* Parser::base_class_name(u32 sym) const {
         }
         return nullptr;
     };
-    for (Type* c : {cur_class_, body_class_})
-        if (TemplateDef* td = c && c->is_struct() ? in_bases(in_bases, c, true, 0) : nullptr)
-            return injected_entry(td, EntryKind::Template);
+    for (Type* c0 : {cur_class_, body_class_})
+        for (Type* c = c0; c && c->is_struct() && c->sd; c = c->sd->outer)
+            if (TemplateDef* td = in_bases(in_bases, c, true, 0)) return injected_entry(td, EntryKind::Template);
     return nullptr;
 }
 

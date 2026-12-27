@@ -93,6 +93,7 @@ static bool plain_int_literal(StringView sp, Token& t) {
     if (digits == 0 || sp[i - 1] == '\'' || (base == 8 && digits > 20) || (base == 10 && digits > 19)) return false;
     if (i < n && std::isdigit(u8(sp[i]))) return false;
     u8 suffix = base != 10 ? SufRadix : 0;
+    if (n - i > 1 && !int_suffix_ok(sp.substr(i), false)) return false;
     for (; i < n; ++i) {
         char c = sp[i] | 32;
         if (c == 'u') suffix |= SufUnsigned;

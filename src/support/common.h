@@ -54,7 +54,7 @@ enum class X87Op : u8 { Add, Sub, Mul, Div, Neg, Cmp, FromI64, FromF64, ToF64, T
     Log10, Exp, Exp2, Pow, Sin, Cos, Tan, Atan2, Fmod, Log1p, Exp2m1, CmpSig };
 enum class AsmOp : u8 {
     Syscall,       CpuidAB,       CpuidCD,       Xgetbv,        Rdtsc,         Pause,
-    Mfence,        Lfence,        Sfence,        StackPtr,      Barrier,       AtomicLoad,
+    Mfence,        Lfence,        Sfence,        FrameAddr,     Barrier,       AtomicLoad,
     AtomicStore,   AtomicXchg,    AtomicXadd,    AtomicCas,     AtomicAnd,     AtomicOr,
     AtomicXor,     ThreadPtr,     ReturnAddr,    X87,           Fenv,          AtomicNand,
     NakedBlob,     Blob,          AtomicCas16,   ConstantP,     AsmImpossible, AsmStmt,
@@ -75,6 +75,7 @@ enum class AsmOp : u8 {
 [[nodiscard]] constexpr i64 asm_imm(AsmOp k, i64 arg = 0) { return i64(k) | arg << 8; }
 [[nodiscard]] constexpr AsmOp asm_imm_kind(i64 imm) { return static_cast<AsmOp>(imm & 0xFF); }
 [[nodiscard]] constexpr i64 asm_imm_arg(i64 imm) { return imm >> 8; }
+constexpr i64 asm_blob_dual = i64{1} << 30;
 static_assert(
     int(AsmOp::Rdtsc) == 4 && int(AsmOp::Pause) == 5 && int(AsmOp::Mfence) == 6
     && int(AsmOp::Barrier) == 10 && int(AsmOp::AtomicLoad) == 11

@@ -34,7 +34,7 @@ bool is_backend_builtin(const Function& f) {
 }
 static bool pins_frame(const Inst* i) {
     AsmOp k = asm_kind(i);
-    return k == AsmOp::Syscall || k == AsmOp::StackPtr || k == AsmOp::NakedBlob;
+    return k == AsmOp::Syscall || k == AsmOp::FrameAddr || k == AsmOp::NakedBlob;
 }
 static inline bool is_noreturn_call(const Inst* i) {
     return i && i->op == Op::Call && never_returns(i->callee);
@@ -993,12 +993,99 @@ static i64 literal_length(const Module& m, const Inst* a) {
     return i64(k);
 }
 
+struct ArgBytes {
+    usize arg = 0;
+    u64 known = 0;
+    u8 bytes[64] = {};
+};
+using ArgMem = SmallVec<ArgBytes, 2>;
+static ArgMem constant_arg_bytes(const Inst* call) {
+    ArgMem r;
+    for (usize a = 0; a < call->ops.size(); ++a) {
+        const Inst* l = call->ops[a];
+        if (l->op != Op::Alloca || l->imm <= 0 || l->imm > 64) continue;
+        ArgBytes x{a};
+        u64 seen = 0;
+        const Vec<Inst*>& in = call->block->insts;
+        for (usize j = usize(find(in, call) - in.begin()); j-- > 0;) {
+            const Inst* s = in[j];
+            if (!has_side_effects(s->op)) continue;
+            if (s->op != Op::Store) break;
+            const Inst* base = local_base(s->ops[0]);
+            if (base != l) {
+                if (local_base(s->ops[0])) continue;
+                break;
+            }
+            i64 off = s->ops[0] == l ? 0 : s->ops[0]->ops[1]->imm;
+            u32 w = ty_size(s->mem);
+            if (off < 0 || w == 0 || w > 8 || u64(off) + w > u64(l->imm)) break;
+            for (u32 k = 0; k < w; ++k) {
+                u64 bit = u64{1} << (u64(off) + k);
+                if (!(seen & bit) && s->ops[1]->op == Op::Const)
+                    x.known |= bit, x.bytes[off + k] = u8(u64(s->ops[1]->imm) >> (8 * k));
+                seen |= bit;
+            }
+        }
+        if (x.known) r.push_back(x);
+    }
+    return r;
+}
+struct ArgReads {
+    const ArgMem* mem = nullptr;
+    InstMap<i32> from;
+    InstMap<i32> off;
+    InstMap<u8> entry_only;
+};
+static bool read_only_uses(const Function& g, const Inst* p, const Inst* copy) {
+    for (const Block* b : g.blocks)
+        for (const Inst* i : b->insts)
+            for (usize k = 0; k < i->ops.size(); ++k) {
+                if (i->ops[k] != p) continue;
+                if (i->op == Op::Load && k == 0) continue;
+                if (i == copy) continue;
+                if (i->op == Op::MemCopy && k == 1 && p->op == Op::Arg) continue;
+                if (i->op == Op::Add && k == 0 && i->ops[1]->is_const() && read_only_uses(g, i, nullptr)) continue;
+                return false;
+            }
+    return true;
+}
+static void find_arg_reads(const Function& g, const Inst* call, ArgReads& r) {
+    r.from = InstMap<i32>(g), r.off = InstMap<i32>(g), r.entry_only = InstMap<u8>(g);
+    auto mark = [&](const Inst* p, i32 e, bool entry) {
+        r.from[p] = e + 1, r.entry_only[p] = entry;
+        for (const Block* b : g.blocks)
+            for (const Inst* i : b->insts)
+                if (i->op == Op::Add && i->ops[0] == p && i->ops[1]->is_const() && i->ops[1]->imm >= 0
+                    && i->ops[1]->imm < 64)
+                    r.from[i] = e + 1, r.off[i] = i32(i->ops[1]->imm), r.entry_only[i] = entry;
+    };
+    for (usize e = 0; e < r.mem->size(); ++e) {
+        const Inst* arg = nullptr;
+        for (const Inst* i : g.blocks[0]->insts)
+            if (i->op == Op::Arg && usize(i->imm) == (*r.mem)[e].arg && i->ty == ptr_ty) arg = i;
+        if (!arg || arg->imm >= i64(call->ops.size()) || !read_only_uses(g, arg, nullptr)) continue;
+        mark(arg, i32(e), true);
+        for (const Inst* i : g.blocks[0]->insts) {
+            if (!has_side_effects(i->op)) continue;
+            if (i->op == Op::MemCopy && i->ops[1] == arg && i->ops[0]->op == Op::Alloca && i->imm > 0
+                && i->imm <= i->ops[0]->imm && read_only_uses(g, i->ops[0], i))
+                mark(i->ops[0], i32(e), false);
+            break;
+        }
+    }
+}
+
 static u32 specialized_size(
-    const Module& m, const Function& g, const Inst* call, u32 limit, bool* loops, bool* ranged = nullptr
+    const Module& m, const Function& g, const Inst* call, u32 limit, bool* loops, bool* ranged = nullptr,
+    const ArgReads* reads = nullptr, BlockMap<u8>* reach = nullptr, InstMap<u8>* folded = nullptr
 ) {
     InstMap<i64> val(g);
-    InstMap<u8> known(g);
+    InstMap<u8> known_own;
+    if (!folded) known_own = InstMap<u8>(g);
+    InstMap<u8>& known = folded ? (*folded = InstMap<u8>(g)) : known_own;
     BlockMap<u8> state(g);
+    if (reach) *reach = BlockMap<u8>(g);
+    bool entry_clean = true;
     InstMap<u64> umax(g, ~u64{0});
     struct Visit {
         const Block* b;
@@ -1040,6 +1127,22 @@ static u32 specialized_size(
                     break;
                 case Op::Syscall:
                     if (pins_frame(i)) return limit + 1;
+                    break;
+                case Op::Load:
+                    if (const Inst* p = i->ops[0]; reads && reads->from[p] && (entry_clean || !reads->entry_only[p])
+                        && (i->ty == Ty::I32 || i->ty == Ty::I64)) {
+                        const ArgBytes& x = (*reads->mem)[usize(reads->from[p] - 1)];
+                        u32 w = ty_size(i->mem), o = u32(reads->off[p]);
+                        u64 need = w >= 1 && w <= 8 && o + w <= 64 ? (~u64{0} >> (64 - w)) << o : 0;
+                        if (need && (x.known & need) == need) {
+                            u64 v = 0;
+                            for (u32 k = 0; k < w; ++k) v |= u64{x.bytes[o + k]} << (8 * k);
+                            i64 r = i64(v);
+                            if (w < 8 && i->mem_signed) r = i64(v << (64 - 8 * w)) >> (64 - 8 * w);
+                            set(r);
+                            continue;
+                        }
+                    }
                     break;
                 case Op::CondBr:
                     if (all) decided = i;
@@ -1088,8 +1191,10 @@ static u32 specialized_size(
                     break;
                 }
             }
+            entry_clean &= !has_side_effects(i->op);
             ++nb;
         }
+        entry_clean = false;
         n += noreturn && !nr_fn ? 2 : nb;
         usize taken = ~usize{0};
         if (decided) {
@@ -1097,6 +1202,7 @@ static u32 specialized_size(
             i64 v = x->op == Op::Const ? x->imm : val[x];
             taken = decided->op == Op::Switch ? switch_succ(g, decided, v) : v ? 0 : 1;
         }
+        if (reach) (*reach)[b] = u8(taken < 254 ? taken + 1 : 255);
         path.push_back({b, 0, taken});
         b = nullptr;
         while (!b && !path.empty()) {
@@ -1243,13 +1349,15 @@ static Vec<u8> cycle_blocks(const Function& g) {
     }
     return cyc;
 }
-static u32 live_across(const Function& f, const Inst* c) {
+static u32 live_across(
+    const Function& f, const Inst* c, const BlockMap<u8>* reach = nullptr, const InstMap<u8>* folded = nullptr
+) {
     constexpr u32 none = ~0u;
     InstMap<u32> num(f, none);
     u32 n_vals = 0;
     for (const Inst* i : insts_of(f))
         if (i->op != Op::Const && i->op != Op::FConst && i->op != Op::Alloca && i->op != Op::GlobalAddr
-            && i->op != Op::StrAddr && i->ty != Ty::None)
+            && i->op != Op::StrAddr && i->ty != Ty::None && !(folded && (*folded)[i]))
             num[i] = n_vals++;
     usize words = (n_vals + 63) / 64;
     if (!words) return 0;
@@ -1277,8 +1385,11 @@ static u32 live_across(const Function& f, const Inst* c) {
         changed = false;
         for (usize k = f.blocks.size(); k-- > 0;) {
             const Block* b = f.blocks[k];
+            if (reach && !(*reach)[b]) continue;
             u64* out = &live_out[k * words];
-            for (const Block* s : b->succs) {
+            for (usize j = 0; j < b->succs.size(); ++j) {
+                const Block* s = b->succs[j];
+                if (reach && (!(*reach)[s] || ((*reach)[b] != 255 && j + 1 != (*reach)[b]))) continue;
                 usize sk = bi[s];
                 for (usize w = 0; w < words; ++w) {
                     u64 n = out[w] | live_in[sk * words + w];
@@ -1481,6 +1592,8 @@ bool inline_calls(Module& m, bool vector_only, CallScan* scan) {
     constexpr i64 scc_sites = 6;
     constexpr usize split_scc = 1536;
     constexpr u32 scc_loop_cap = 1000;
+    constexpr u32 scc_always_limit = 32, scc_wrapper_budget = 16;
+    constexpr u32 scc_wrapper_limit = 12;
     constexpr u64 frame_limit = 65536, recursive_frame_limit = 1024, small_frame = 128;
     u64 max_count = 0;
     for (const Function* f : m.funcs)
@@ -1784,9 +1897,22 @@ bool inline_calls(Module& m, bool vector_only, CallScan* scan) {
         Vec<DeferredTask*> cleanups(members ? scc.size() : 0, nullptr);
         Function* flat = members ? flat_entry(scc, member_pos) : nullptr;
         Vec<u8> member_intrinsic((vector_only || split) && scc.size() > 1 ? scc.size() : 0, 0);
+        Vec<u8> member_wrap(members || split ? scc.size() : 0, 0);
+        for (usize k = 0; k < member_wrap.size(); ++k) {
+            const Function* g = scc[k];
+            u32 sz = size_of[id(g)];
+            if (sz == 0 || sz > max(scc_wrapper_limit, scc_always_limit) || calls_itself(g)) continue;
+            if (g->always_inline && sz <= scc_always_limit) member_wrap[k] = 1;
+            else if (sz <= scc_wrapper_limit) {
+                usize ncalls = 0;
+                for (const Inst* i : insts_of(*g)) ncalls += i->op == Op::Call;
+                member_wrap[k] = ncalls <= 1;
+            }
+        }
         Vec<u8> late(split ? scc.size() : 0, 0);
         for (usize k = 0; k < late.size(); ++k)
-            if (u32 sz = size_of[id(scc[k])]; !calls_itself(scc[k]) && sz <= single_site_limit)
+            if (u32 sz = size_of[id(scc[k])]; member_wrap[k]) late[k] = 5;
+            else if (!calls_itself(scc[k]) && sz <= single_site_limit)
                 late[k] = 1 + (sz <= member_few_limit) + (sz <= inline_limit) + (sz <= cold_inline_cost);
         UnorderedMap<u32, i32>& scc_delta = site_delta[s];
         Vec<u32>& scc_dead = dead_delta[s];
@@ -1821,6 +1947,7 @@ bool inline_calls(Module& m, bool vector_only, CallScan* scan) {
             u32 size = size_of[id(f)];
             const bool grown_only = size < caller_cap;
             u32 once_grown = 0;
+            u32 wrap_grown = 0;
             u64 frame_grown = 0;
             auto frame_fits = [&](const Function* g, u64 bytes) {
                 return g->always_inline || bytes <= small_frame
@@ -1831,6 +1958,7 @@ bool inline_calls(Module& m, bool vector_only, CallScan* scan) {
             Vec<Inst*> calls;
             UnorderedSet<Inst*> cloned_from_recursive;
             UnorderedSet<Inst*> in_scc_clone;
+            UnorderedSet<Inst*> forced_exposed;
             UnorderedMap<Inst*, i32> in_loop;
             UnorderedSet<const Inst*> few_trip_calls;
             UnorderedMap<const Block*, i32> depth_at;
@@ -1966,20 +2094,23 @@ bool inline_calls(Module& m, bool vector_only, CallScan* scan) {
                     if (split && late[gp] <= late[member_pos.find(f)->second]) continue;
                     if (!split) helpers.wait(cleanups[gp]);
                     u32 gsz = split ? size_of[id(g)] : member_size[gp];
-                    if (!flat) {
+                    if (member_wrap[member_pos.find(f)->second] && f->always_inline && size + gsz > scc_always_limit) continue;
+                    auto usual = [&] {
+                        if (flat) return true;
+                        if (forced_exposed.contains(c)) return false;
                         if (size >= caller_cap
                             && (in_scc_clone.contains(c) || gsz > call_cost(c, g)))
-                            continue;
+                            return false;
                         bool loop_site = in_scc_clone.contains(c) && !site_cold() && in_loop.contains(c)
                             && size <= scc_loop_cap && !g->is_runtime && !g->in_class && g->dispatch_arg < 0
                             && !g->name.ends_with(".dispatch");
-                        if (in_scc_clone.contains(c) && !loop_site) continue;
+                        if (in_scc_clone.contains(c) && !loop_site) return false;
                         bool loop_small = loop_site && gsz && gsz <= loop_hinted_limit && size + gsz <= scc_loop_cap
                             && !has_cycle(*g);
-                        if (in_scc_clone.contains(c) && !loop_small) continue;
-                        if (!gsz) continue;
+                        if (in_scc_clone.contains(c) && !loop_small) return false;
+                        if (!gsz) return false;
                         i64 live = member_live_sites(g);
-                        bool small = gsz <= max(always_inline_cost, size >= caller_cap ? call_cost(c, g) : 0u)
+                        return gsz <= max(always_inline_cost, size >= caller_cap ? call_cost(c, g) : 0u)
                             || (gsz <= cold_inline_cost && !site_cold())
                             || (!site_cold()
                                 && gsz <= (live == 1     ? single_site_limit
@@ -1988,13 +2119,19 @@ bool inline_calls(Module& m, bool vector_only, CallScan* scan) {
                                                : sites(g) <= scc_sites ? inline_limit
                                                                       : cold_inline_cost))
                             || loop_small;
-                        if (!small) continue;
-                    }
+                    };
+                    bool forced = !usual();
+                    if (forced
+                        && !(member_wrap[gp] && g->always_inline && gsz && gsz <= scc_always_limit && size < caller_cap
+                             && (!in_scc_clone.contains(c) || wrap_grown + gsz <= scc_wrapper_budget)))
+                        continue;
                     u64 gframe = split ? frame_of[id(g)] : frame_bytes(*g);
                     if (!frame_fits(g, gframe)) continue;
+                    if (forced && gframe > small_frame && frame_grown + gframe > recursive_frame_limit) continue;
                     usize before = f->blocks.size();
                     bool cold_site = site_cold();
                     Block* call_block = c->block;
+                    if (forced && in_scc_clone.contains(c)) wrap_grown += gsz;
                     inl.size_dispatch_as_call = g->dispatch_targets >= 3 && !runs_every_iteration(*f, c->block);
                     inl.inline_call(c);
                     if (noreturn_blocks.contains(call_block)) noreturn_blocks.insert(inl.last_head());
@@ -2016,6 +2153,7 @@ bool inline_calls(Module& m, bool vector_only, CallScan* scan) {
                                 calls.push_back(i);
                                 ++delta[u32(id(i->callee))];
                                 in_scc_clone.insert(i);
+                                if (forced) forced_exposed.insert(i);
                                 if (in_loop.contains(c)) in_loop[i] = 1;
                             }
                     }
@@ -2119,6 +2257,30 @@ bool inline_calls(Module& m, bool vector_only, CallScan* scan) {
                             && live_sites(g) == 1 && gs > single_site_limit && gs <= single_site_loop_limit
                             && !g->is_runtime && has_cycle(*g) && loop_callee_fits(c)
                             && live_f + live_across(*g, nullptr) <= loop_callee_pressure_limit);
+                if (!ok && !vector_only && size < cap && !site_cold() && !f->always_inline && live_sites(g) == 1
+                    && gs > single_site_limit && gs <= const_arg_inline_limit && !g->is_runtime && !recursive[gi]
+                    && in_loop.contains(c)) {
+                    ArgMem mem = constant_arg_bytes(c);
+                    if ((constant_args(c) & branchy[gi]) || !mem.empty()) {
+                        ArgReads reads{&mem};
+                        if (!mem.empty()) find_arg_reads(*g, c, reads);
+                        bool loops = false;
+                        BlockMap<u8> reach;
+                        InstMap<u8> folded;
+                        u32 kept = specialized_size(m, *g, c, single_site_loop_limit, &loops, nullptr,
+                                                    mem.empty() ? nullptr : &reads, &reach, &folded);
+                        for (const Inst* i : g->blocks[0]->insts)
+                            if (i->op == Op::Arg && usize(i->imm) < c->ops.size()
+                                && (c->ops[i->imm]->op == Op::Alloca || c->ops[i->imm]->op == Op::GlobalAddr
+                                    || c->ops[i->imm]->op == Op::StrAddr))
+                                folded[i] = 1;
+                        if (kept <= single_site_loop_limit
+                            && (!loops
+                                || (loop_callee_fits(c)
+                                    && live_f + live_across(*g, nullptr, &reach, &folded) <= loop_callee_pressure_limit)))
+                            ok = true, gs = kept;
+                    }
+                }
                 bool ai_chain = ai_wrapper[gi] && f->always_inline && gs <= ai_wrapper_limit;
                 if (!ok && !vector_only && (g->always_inline || ai_chain) && !recursive[gi] && gs <= always_attr_limit
                     && size < always_attr_caller_cap)
@@ -2341,7 +2503,7 @@ bool inline_calls(Module& m, bool vector_only, CallScan* scan) {
         if ((vector_only || split) && scc.size() > 1) {
             Vec<UnorderedMap<u32, i32>> deltas(scc.size());
             Vec<u8> changed(scc.size(), 0);
-            for (u8 round = 0; round < 5; ++round) {
+            for (u8 round = 0; round < 6; ++round) {
                 Vec<DeferredTask*> tasks;
                 for (usize k = 0; k < scc.size(); ++k)
                     if ((late.empty() ? 0 : late[k]) == round)

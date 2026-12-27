@@ -1566,6 +1566,7 @@ inline bool __ftl_parse_store(const __ftl_chrono_t& c, long, year_month_day& x) 
   return true;
 }
 template <class D> bool __ftl_parse_store(const __ftl_chrono_t& c, long off, time_point<system_clock, D>& x) {
+  if (c.sec == 60) return false;
   long z;
   if (!__ftl_parsed_days(c, z)) return false;
   x = time_point<system_clock, D>(floor<D>(seconds(z * 86400 + __ftl_parsed_secs(c) - off * 60)) + floor<D>(nanoseconds(c.sub)));

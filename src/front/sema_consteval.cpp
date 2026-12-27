@@ -47,7 +47,6 @@ bool bit_cast_opaque(const Type* t) {
 
 struct ConstEval {
     Parser* p;
-    const bool cxx = p->cxx() || p->rt_folding_;
     struct Blk {
         u32 off = 0, size = 0;
         u32 filled = 0;
@@ -64,6 +63,7 @@ struct ConstEval {
         bool partial = false;
         bool referent = false;
         u8 ended = 0;
+        u8 new_kind = 0;
     };
     Vec<Blk> mem{};
     Vec<u8> heap{};
@@ -103,6 +103,7 @@ struct ConstEval {
     u32* env_find(Var* v) {
         Slot* s = env_slot(v);
         if (!s || (s->b == reg && !demote(s))) return nullptr;
+        if (mem[s->b].ended == 3) [[unlikely]] revive(mem[s->b]);
         return &s->b;
     }
     [[gnu::noinline]] bool demote(Slot* s) {
@@ -111,6 +112,7 @@ struct ConstEval {
         usize n = width(v->ty);
         u32 b = new_block(n);
         if (!ok) return false;
+        temps_seen += v->is_temp != 0;
         mem[b].written = true;
         put(data(b), n, v->ty, val);
         s->b = b;
@@ -138,10 +140,13 @@ struct ConstEval {
     enum Flow { Next, Ret, Brk, Cont };
     i64 ret = 0;
     int depth = 0;
+    u32 temps_seen = 0;
     bool ok = true;
     bool hard = false;
+    bool off_end = false;
     bool trace = false;
     bool recorded = false;
+    const bool cxx = p->cxx() || p->rt_folding_;
     Stmt* seek = nullptr;
 
     Expr* cur = nullptr;
@@ -432,6 +437,14 @@ struct ConstEval {
         ++freed;
         return true;
     }
+    [[gnu::noinline]] bool delete_matches(i64 p, i64 kind) {
+        u64 b = blk_of(p);
+        if (!p || b >= mem.size() || !mem[b].heap || !mem[b].new_kind || mem[b].new_kind == kind || !user_ub()) return true;
+        if (trace)
+            stop(here(), kind == 1 ? "non-array deallocation of storage allocated with array allocation"
+                                   : "array deallocation of storage allocated with non-array allocation");
+        return hard_fail();
+    }
     bool no_leak(SrcLoc loc) {
         if (!ok) return false;
         auto unfreed = [&](u64 b) { return b < mem.size() && mem[b].heap && mem[b].ended != 2; };
@@ -471,6 +484,34 @@ struct ConstEval {
             if (!c->clist().empty()) end_scope(c, true);
         }
     }
+    static bool extended(const Expr* x, const Var* t) {
+        while (x) switch (x->kind) {
+            case ExprKind::Var: return x->var == t;
+            case ExprKind::Cast: case ExprKind::AddrOf: case ExprKind::Deref: case ExprKind::Member: case ExprKind::Desig: x = x->a; break;
+            case ExprKind::Comma: case ExprKind::Assign:
+                if (extended(x->a, t)) return true;
+                x = x->b;
+                break;
+            case ExprKind::Cond: return extended(x->b, t) || extended(x->c, t);
+            case ExprKind::InitList: return any_of(x->args(), [&](const Expr* a) { return extended(a, t); });
+            default: return false;
+        }
+        return false;
+    }
+    bool frame_temps(usize mark, const Stmt* s) const {
+        return env.size() > mark + (env.size() > mark && env[mark].v == s->var && s->var);
+    }
+    [[gnu::noinline]] void end_temps(usize mark, const Stmt* s) {
+        for (usize k = mark; k < env.size(); ++k) {
+            Slot& sl = env[k];
+            if (!sl.v || !sl.v->is_temp || sl.b == reg || sl.b >= mem.size() || sl.v == s->var) continue;
+            Blk& B = mem[sl.b];
+            if (B.opaque || B.lasting || (s->expr && extended(s->expr, sl.v))) continue;
+            B.opaque = B.dead = true;
+            B.ended = 3;
+        }
+    }
+    void revive(Blk& B) { B.opaque = B.dead = false, B.ended = 0, ++temps_seen; }
     static constexpr u64 ptr_tag = 0x10000;
     static i64 ptr_of(u32 blk, i64 off = 0) { return i64((u64(blk) + ptr_tag) << 32) + off; }
     static u64 blk_of(i64 ptr) { return ((u64(ptr) + (u64{1} << 31)) >> 32) - ptr_tag; }
@@ -511,6 +552,7 @@ struct ConstEval {
                 if (trace)
                     stop(here(), B.ended == 2 ? "access to deallocated storage (outside its lifetime)"
                                  : B.ended == 1 ? "access to a variable whose scope has ended (outside its lifetime)"
+                                 : B.ended == 3 ? "access to a temporary whose full-expression has ended (outside its lifetime)"
                                                 : "access to a local of a call that has returned (outside its lifetime)");
                 return hard_fail(), nullptr;
             }
@@ -783,6 +825,7 @@ struct ConstEval {
             mem[b].is_const = v->is_const;
             mem[b].frozen = !v->is_temp;
         }
+        temps_seen += v->is_temp != 0;
         env_set(v, b);
         return ptr_of(b, 0);
     }
@@ -991,9 +1034,16 @@ struct ConstEval {
             }
             case ExprKind::Neg: {
                 i64 v = eval(e->a);
+                if (addr_ints && blk_of(v) < mem.size()) [[unlikely]]
+                    return fail(), 0;
                 return negated(e, v);
             }
-            case ExprKind::BitNot: return wrap(~eval(e->a), e->ty);
+            case ExprKind::BitNot: {
+                i64 v = eval(e->a);
+                if (addr_ints && blk_of(v) < mem.size()) [[unlikely]]
+                    return fail(), 0;
+                return wrap(~v, e->ty);
+            }
             case ExprKind::LogNot: {
                 i64 v = eval(e->a);
                 if (e->a->ty->is_ptr() && weak_addr(v)) [[unlikely]]
@@ -1263,8 +1313,8 @@ struct ConstEval {
             case ExprKind::Le:
             case ExprKind::Gt:
             case ExprKind::Ge: return ba == bb || (cur_fn && cur_fn->runtime);
-            case ExprKind::BitAnd: return !(A && B) && ((A ? b : a) == 0 || blk_of(a & b) == (A ? ba : bb));
-            case ExprKind::BitOr: return !(A && B) && blk_of(a | b) == (A ? ba : bb);
+            case ExprKind::BitAnd: return !(A && B) && ((A ? b : a) == 0 || (A ? b : a) == -1);
+            case ExprKind::BitOr: return !(A && B) && (A ? b : a) == 0;
             default: return false;
         }
     }
@@ -1842,11 +1892,24 @@ struct ConstEval {
         if (f64 d; ok && na >= 2 && f->runtime && user_ub() && interner().name(f->name) == "__ftl_u128_from_f64"
             && !fp_fits_int(d = dbl(argstack[base + na - 2]), 128, !argstack.back())) [[unlikely]]
             return argstack.resize(base), undefined(e, cfmt("%g is out of the range of a 128-bit integer", d));
-        if (replaced) {
+        if (e->ival) [[unlikely]]
+            r = alloc_call(e, f, base, replaced);
+        else if (replaced) {
             if (ok && !native(f, Args{argstack.data() + base, argstack.size() - base}, &r)) fail();
         } else if (ok)
             r = call_with(e, f, base);
         argstack.resize(base);
+        return r;
+    }
+    [[gnu::noinline]] i64 alloc_call(Expr* e, Func* f, usize base, bool replaced) {
+        if (!ok) return 0;
+        if (e->ival >= 5 && argstack.size() > base && !delete_matches(argstack[base], e->ival - 4)) return 0;
+        i64 r = 0;
+        if (!replaced) r = call_with(e, f, base);
+        else if (!native(f, Args{argstack.data() + base, argstack.size() - base}, &r)) fail();
+        if (e->ival < 5 && ok)
+            if (u64 b = blk_of(r); r && u32(r) == 0 && b < mem.size() && mem[b].heap && !mem[b].new_kind)
+                mem[b].new_kind = u8(e->ival);
         return r;
     }
     [[gnu::noinline]] bool s128_fits(Expr* e, Func* f, i64 pa, i64 pb) {
@@ -1944,10 +2007,7 @@ struct ConstEval {
         reclaim(start, rt, rt->is_aggregate() ? slot : r);
         if (rt->is_aggregate()) return nargs ? slot : (fail(), 0);
         if (rt->kind == TypeKind::Void) return 0;
-        if (fl != Ret) {
-            if (trace) stop(e->loc, "'" + String(interner().name(f->name)) + "' ends without returning a value");
-            return p->cxx() && !f->runtime && fl == Next && !seek ? hard_fail() : fail(), 0;
-        }
+        if (fl != Ret) return off_end = true, fail(), 0;
         return rt->is_float() ? fval(dbl(r), rt) : rt->is_integer() ? wrap(r, rt) : r;
     }
 
@@ -1991,9 +2051,20 @@ struct ConstEval {
                 }
                 return end_scope(s), Next;
             case StmtKind::Expr:
-                if (s->expr) eval(s->expr);
+                if (s->expr) {
+                    usize mark = env.size();
+                    u32 t0 = temps_seen;
+                    eval(s->expr);
+                    if (temps_seen != t0 && frame_temps(mark, s) && ok && user_ub()) end_temps(mark, s);
+                }
                 return Next;
             case StmtKind::Decl: {
+                usize mark = env.size();
+                u32 t0 = temps_seen;
+                auto end = [&] {
+                    if (temps_seen != t0 && frame_temps(mark, s) && ok && user_ub()) end_temps(mark, s);
+                    return Next;
+                };
                 if (s->var && elided(s->var)) {
                     if (s->expr && (s->expr->kind == ExprKind::InitList || s->expr->kind == ExprKind::Str))
                         return fail(), Next;
@@ -2009,14 +2080,14 @@ struct ConstEval {
                         && reg_type(v->ty) && x->a->ty->kind == v->ty->kind && s->clist().empty()) {
                         i64 val = eval(x->b);
                         if (ok) reg_set(v, val);
-                        return Next;
+                        return end();
                     }
                     u32 b = decl_block(v);
                     if (!ok) return Next;
                     uninit_check(b, s);
                     if (x && x->kind == ExprKind::InitList) {
                         init_list(ptr_of(b, 0), v->ty, x);
-                        return Next;
+                        return end();
                     }
                     if (x && x->kind == ExprKind::Str && v->ty->kind == TypeKind::Array) {
                         const String& str = (*p->prog_.strings)[x->ival];
@@ -2027,7 +2098,7 @@ struct ConstEval {
                 }
                 if (s->expr) eval(s->expr);
                 for (Stmt* c : s->clist()) exec(c);
-                return Next;
+                return end();
             }
             case StmtKind::Return: ret = s->expr ? eval(s->expr) : 0; return Ret;
             case StmtKind::If: return truth(s->expr) ? exec(s->body) : exec(s->els);
@@ -2100,13 +2171,13 @@ bool Parser::int_binop(Expr* e, i64* out) {
 }
 
 bool Parser::const_eval(Expr* e, i64* out, bool fp) {
-    ce_hard_ = false;
+    ce_hard_ = ce_off_end_ = false;
     ce_last_ = {0, e, nullptr, nullptr};
     if ((!cxx() && !c_constexpr_) || (fp && !e->ty->is_float())) return false;
     ConstEval ev{this};
     i64 v = ev.eval(e);
     ev.no_leak(e->loc);
-    ce_hard_ = ev.hard;
+    ce_hard_ = ev.hard, ce_off_end_ = ev.off_end;
     if (!ev.ok) return false;
     if (fp) return *out = v, true;
     bool fn_ptr = e->ty->is_ptr() && e->ty->base && e->ty->base->kind == TypeKind::Func
@@ -2155,13 +2226,13 @@ Parser::ConstVal Parser::const_value(Expr* e, ConstVal::Mode mode) {
 }
 
 bool Parser::const_eval_data(Expr* e, Type* t, Vec<u8>& out, Vec<Var::Reloc>* relocs_out) {
-    ce_hard_ = false;
+    ce_hard_ = ce_off_end_ = false;
     ce_last_ = {1, e, t, nullptr};
     if ((!cxx() && !c_constexpr_) || !t->is_aggregate() || t->is_string() || t->is_vector()) return false;
     ConstEval ev{this};
     u32 b = ev.start(1, e, t, nullptr);
     ev.no_leak(e->loc);
-    ce_hard_ = ev.hard;
+    ce_hard_ = ev.hard, ce_off_end_ = ev.off_end;
     if (!ev.ok || !ev.mem[b].written) return false;
     Vec<u32> ptrs;
     if (relocs_out && pointer_offsets(t, 0, ptrs)) return image_relocs(ev, b, t, nullptr, ptrs, out, *relocs_out);
@@ -2176,7 +2247,7 @@ bool Parser::const_eval_data(Expr* e, Type* t, Vec<u8>& out, Vec<Var::Reloc>* re
 }
 
 bool Parser::const_eval_into(Var* v, Expr* init, Vec<u8>& out, Vec<Var::Reloc>* relocs_out) {
-    ce_hard_ = false;
+    ce_hard_ = ce_off_end_ = false;
     ce_last_ = {2, init, nullptr, v};
     if (!cxx()) return false;
     Vec<u32> ptrs;
@@ -2187,7 +2258,7 @@ bool Parser::const_eval_into(Var* v, Expr* init, Vec<u8>& out, Vec<Var::Reloc>* 
     ConstEval ev{this};
     u32 b = ev.start(2, init, nullptr, v);
     ev.no_leak(init->loc);
-    ce_hard_ = ev.hard;
+    ce_hard_ = ev.hard, ce_off_end_ = ev.off_end;
     ce_identity_ = ev.identity || ev.addr_ints;
     if (!ev.ok) return false;
     Vec<Var::Reloc> relocs;
@@ -2303,7 +2374,7 @@ void Parser::explain_const_failure() {
     ev.frames.push_back({nullptr, nullptr, {}});
     ev.start(last.kind, last.e, last.t, last.v);
     ev.no_leak(last.e->loc);
-    ce_hard_ = ev.hard;
+    ce_hard_ = ev.hard, ce_off_end_ = ev.off_end;
     if (!ev.recorded) return;
     diag_note_at(ev.why_loc, "evaluation stopped: {}", ev.why);
     if (ev.why_stack.empty()) return;

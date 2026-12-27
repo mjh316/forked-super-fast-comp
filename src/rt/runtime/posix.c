@@ -27,8 +27,7 @@ static long __ftl_above_std(long fd, int cloexec) {
   __builtin_syscall(__FTL_NR_close, fd);
   return n;
 }
-FILE* fopen(const char* path, const char* mode) {
-  if (mode[0] != 'r' && mode[0] != 'w' && mode[0] != 'a') { errno = 22; return (FILE*)0; }
+static long __ftl_open_flags(const char* mode) {
   long flags = 0;
   if (mode[0] == 'w') flags = 1 | 64 | 512;
   else if (mode[0] == 'a') flags = 1 | 64 | 1024;
@@ -37,6 +36,11 @@ FILE* fopen(const char* path, const char* mode) {
     if (*m == 'x' && mode[0] == 'w') flags |= 128;
     if (*m == 'e') flags |= 0x80000;
   }
+  return flags;
+}
+FILE* fopen(const char* path, const char* mode) {
+  if (mode[0] != 'r' && mode[0] != 'w' && mode[0] != 'a') { errno = 22; return (FILE*)0; }
+  long flags = __ftl_open_flags(mode);
   long fd = __builtin_syscall(__FTL_NR_openat, -100L, (long)path, flags, 0666);
   if (fd < 0) { errno = (int)-fd; return (FILE*)0; }
   int readable = mode[0] == 'r' || (flags & 3) == 2;
@@ -83,7 +87,7 @@ FILE* tmpfile(void) {
   return (FILE*)(fd + 1);
 }
 static int __ftl_wflush_of(FILE* fp);
-int fclose(FILE* fp) {
+static int __ftl_fclose(FILE* fp, int keep) {
   long fd = (long)fp - 1;
   if (fd <= 2) {
     int err = fd == 1 ? __ftl_wflush_of(fp) : (__ftl_before_stderr(), 0);
@@ -101,9 +105,9 @@ int fclose(FILE* fp) {
     if (__ftl_files[fd].wbuf) free(__ftl_files[fd].wbuf);
     __ftl_files[fd].wbuf = 0;
   }
-  long c = __builtin_syscall(__FTL_NR_close, fd);
   int t = fd < 256 ? __ftl_files[fd].twin - 1 : -1;
   if (t >= 0) __ftl_files[fd].twin = 0;
+  long c = keep ? 0 : __builtin_syscall(__FTL_NR_close, fd);
   if (t >= 0 && __ftl_files[t].twin == fd + 1) {
     __ftl_files[t].twin = 0;
     __builtin_syscall(__FTL_NR_close, t);
@@ -111,6 +115,7 @@ int fclose(FILE* fp) {
   if (c < 0 && !err) errno = (int)-c;
   return c == 0 && !err ? 0 : -1;
 }
+int fclose(FILE* fp) { return __ftl_fclose(fp, 0); }
 static void __ftl_fd_onto(long nfd, long fd, const char* mode) {
   int e = strchr(mode, 'e') != 0;
   if (nfd != fd) __builtin_syscall(__FTL_NR_dup3, nfd, fd, e ? 0x80000 : 0), __builtin_syscall(__FTL_NR_close, nfd);
@@ -143,7 +148,26 @@ FILE* freopen(const char* path, const char* mode, FILE* fp) {
     __ftl_fd_onto(nfd, fd, mode);
     __ftl_std_err &= ~(1 << fd);
     if (fd == 1) __ftl_tty = __ftl_ofile = -1;
-    if (fd == 0 && !__ftl_isrc && !__ftl_ifile) __FTL_SIN_DO(__ftl_ipos = __ftl_ilen = __ftl_ieof = 0)
+    if (fd == 0 && !__ftl_isrc && !__ftl_ifile)
+      __FTL_SIN_DO(__ftl_idrop += __ftl_ilen + 2; __ftl_ipos = __ftl_ilen = __ftl_ieof = 0)
+    return fp;
+  }
+  if ((long)fp > 3 && (long)fp <= 256 && __ftl_files[(long)fp - 1].used
+      && (mode[0] == 'r' || mode[0] == 'w' || mode[0] == 'a')) {
+    long at = (long)fp - 1, flags = __ftl_open_flags(mode);
+    __ftl_fclose(fp, 1);
+    long nfd = __builtin_syscall(__FTL_NR_openat, -100L, (long)path, flags, 0666);
+    if (nfd < 0) __builtin_syscall(__FTL_NR_close, at);
+    if (nfd == -24) {
+      nfd = __builtin_syscall(__FTL_NR_openat, -100L, (long)path, flags, 0666);
+      if (nfd >= 0 && nfd != at) __builtin_syscall(__FTL_NR_close, nfd), nfd = -24;
+    }
+    if (nfd < 0) return errno = (int)-nfd, (FILE*)0;
+    if (nfd != at) {
+      __builtin_syscall(__FTL_NR_dup3, nfd, at, flags & 0x80000);
+      __builtin_syscall(__FTL_NR_close, nfd);
+    }
+    __ftl_stream_open(at, 0, (flags & 3) != 1, mode[0] == 'a');
     return fp;
   }
   if (fp) fclose(fp);
@@ -187,7 +211,8 @@ int fseek(FILE* fp, long off, int whence) {
   if (!r) {
     if (whence == 1 && __ftl_is_sin(fp)) off -= __ftl_ilen - __ftl_ipos;
     if (__ftl_sysret(__builtin_syscall(__FTL_NR_lseek, (long)fp - 1, off, whence)) < 0) return -1;
-    if (__ftl_is_sin(fp)) __FTL_SIN_DO(__ftl_ipos = __ftl_ilen = __ftl_ieof = 0)
+    if (__ftl_is_sin(fp))
+      __FTL_SIN_DO(__ftl_idrop += __ftl_ilen + 2; __ftl_ipos = __ftl_ilen = __ftl_ieof = 0)
     return 0;
   }
   if (r->noseek) return errno = 29, -1;
@@ -971,14 +996,14 @@ int CPU_COUNT_S(unsigned long size, const cpu_set_t* s) {
 int CPU_COUNT(const cpu_set_t* s) { return CPU_COUNT_S(sizeof *s, s); }
 long __ftl_phys_pages(int avail);
 unsigned long __ftl_auxval(unsigned long type);
-int getpagesize(void);
+int __ftl_page_size(void);
 long sysconf(int name) {
   switch (name) {
     case 85: case 86: return __ftl_phys_pages(name == 86);
 #if defined(__APPLE__)
     case 30: return 16384;
 #elif defined(__aarch64__) && defined(__linux__)
-    case 30: return getpagesize();
+    case 30: return __ftl_page_size();
 #else
     case 30: return 4096;
 #endif
@@ -996,6 +1021,7 @@ long sysconf(int name) {
     case 0: return 2097152;
     case 69: case 70: return 1024;
     case 180: return 64;
+    case 173: return -1;
     case 83: case 84: {
       cpu_set_t set;
       return sched_getaffinity(0, sizeof set, &set) == 0 ? CPU_COUNT(&set) : 1;
@@ -1353,6 +1379,44 @@ FILE* popen(const char* command, const char* mode) {
   if (fd >= 3) __ftl_stream_open(fd, 0, reading, 0);
   return (FILE*)(long)(fd + 1);
 }
+long __ftl_group_list(const char* user, unsigned gid, unsigned** out) {
+  unsigned long n = 1, cap = 32, ul = strlen(user);
+  unsigned* g = (unsigned*)malloc(cap * sizeof *g);
+  if (!g) return errno = 12, -1;
+  g[0] = gid;
+  FILE* fp = fopen("/etc/group", "re");
+  char* line = 0;
+  unsigned long lcap = 0;
+  while (fp && getdelim(&line, &lcap, '\n', fp) > 0) {
+    char* c1 = strchr(line, ':');
+    char* c2 = c1 ? strchr(c1 + 1, ':') : 0;
+    char* c3 = c2 ? strchr(c2 + 1, ':') : 0;
+    if (!c3 || c3 == c2 + 1) continue;
+    unsigned id = 0;
+    for (char* s = c2 + 1; *s >= '0' && *s <= '9'; s++) id = id * 10 + (unsigned)(*s - '0');
+    for (char* s = c3 + 1;;) {
+      char* e = s + strcspn(s, ",\n");
+      if ((unsigned long)(e - s) == ul && !memcmp(s, user, ul)) {
+        unsigned long k = 0;
+        while (k < n && g[k] != id) k++;
+        if (k < n) break;
+        if (n == cap) {
+          unsigned* m = (unsigned*)realloc(g, (cap *= 2) * sizeof *g);
+          if (!m) { free(g), free(line), fclose(fp); return errno = 12, -1; }
+          g = m;
+        }
+        g[n++] = id;
+        break;
+      }
+      if (*e != ',') break;
+      s = e + 1;
+    }
+  }
+  free(line);
+  if (fp) fclose(fp);
+  *out = g;
+  return (long)n;
+}
 int pclose(FILE* fp) {
   int fd = (int)((long)fp - 1), status = 0;
   if (!fp) return errno = 22, -1;
@@ -1375,3 +1439,43 @@ void rewinddir(DIR* d) {
   __builtin_syscall(__FTL_NR_lseek, d->fd, 0, 0);
   d->pos = d->len = 0;
 }
+DIR* opendir(const char* path);
+struct dirent* readdir(DIR* d);
+int __ftl_scandir_cmp(const void* a, const void* b, void* f) {
+  return (*(int (**)(const struct dirent**, const struct dirent**))f)(a, b);
+}
+int scandir(const char* path, struct dirent*** list, int (*filter)(const struct dirent*),
+            int (*compar)(const struct dirent**, const struct dirent**)) {
+  DIR* d = opendir(path);
+  if (!d) return -1;
+  struct dirent **v = 0, *e;
+  unsigned long n = 0, cap = 0;
+  int saved = errno;
+  errno = 0;
+  while ((e = readdir(d))) {
+    if (filter && !filter(e)) { errno = 0; continue; }
+    unsigned long len = ((unsigned long)(e->d_name - (char*)e) + strlen(e->d_name) + 8) & ~7UL;
+    struct dirent** nv = n < cap ? v : (struct dirent**)realloc(v, (cap = cap ? cap * 2 : 16) * sizeof *v);
+    struct dirent* c = nv ? (struct dirent*)malloc(len) : 0;
+    if (nv) v = nv;
+    if (!c) { errno = 12; break; }
+    memcpy(c, e, len);
+    v[n++] = c;
+    errno = 0;
+  }
+  if (errno) {
+    int err = errno;
+    while (n) free(v[--n]);
+    free(v);
+    closedir(d);
+    errno = err;
+    return -1;
+  }
+  closedir(d);
+  if (compar && n > 1) qsort_r(v, n, sizeof *v, __ftl_scandir_cmp, &compar);
+  errno = saved;
+  *list = v;
+  return (int)n;
+}
+int alphasort(const struct dirent** a, const struct dirent** b) { return strcoll((*a)->d_name, (*b)->d_name); }
+int versionsort(const struct dirent** a, const struct dirent** b) { return strverscmp((*a)->d_name, (*b)->d_name); }

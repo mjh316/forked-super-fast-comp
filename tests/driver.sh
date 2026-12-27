@@ -11,6 +11,10 @@ check() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else echo "FAIL $1: expec
 printf 'int main() { unsigned u = 5; int n{u}; return n - 5; }\n' > narrow.cpp
 "$cc" narrow.cpp -o narrow 2> log; check 45-default $? 0
 "$cc" -fstrict-std narrow.cpp -o narrow 2> log; check 45-strict $? 1
+printf 'struct P { int a; int b; };\nint main() { P p{.b = 1, .a = 2}; return p.a - 2; }\n' > order.cpp
+"$cc" --color=never -fsyntax-only order.cpp 2> log; check 45-designators "$(grep -c 'Wreorder-init-list' log)" 1
+printf 'constexpr int pick(int n) { if (n > 0) return n; }\nconstexpr int v = pick(0);\nint main() { return v; }\n' > off_end.cpp
+"$cc" --color=never -fsyntax-only off_end.cpp 2> log; check 45-constexpr "$(grep -c 'Wconstexpr-off-end' log)" 1
 for h in bit charconv expected filesystem format ranges span ftl/sha256.h; do echo "#include <$h>"; done > inc.cpp
 echo 'int main() { return 0; }' >> inc.cpp
 "$cc" -std=c++23 -Winclude --color=never -fsyntax-only inc.cpp 2> log; check 66 "$(grep -c 'unused include <' log)" 8

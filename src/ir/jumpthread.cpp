@@ -272,6 +272,22 @@ static bool pinned_on_edge(const Function& f, const Block* b, const Block* q, co
     }) == 1;
 }
 
+static bool held_on_entry(const Inst* h, Op op, const Inst* n) {
+    const Block* hb = h->block;
+    if (!n->is_const() && (!n->block || n->block == hb || !n->block->preds.empty())) return false;
+    if (hb->preds.size() > 4 || h->ops.size() != hb->preds.size()) return false;
+    for (usize k = 0; k < hb->preds.size(); ++k) {
+        const Inst* o = h->ops[k];
+        if (o == h) continue;
+        if (o->is_const() && n->is_const()) {
+            if (!eval_compare(op, o->imm, n->imm, o->ty == Ty::I64)) return false;
+        } else if (decided_on_edge(hb, hb->preds[k], nullptr, op, o, n) != 1) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool value_on_edge(const Block* b, const Block* q, const Inst* v, int depth, i64& out, bool decide) {
     if (v->op == Op::Const) return out = v->imm, true;
     if (!defined_in(b, v)) {
@@ -314,6 +330,8 @@ bool value_on_edge(const Block* b, const Block* q, const Inst* v, int depth, i64
             ops[k] = o;
         }
         int r = decided_on_edge(b, q, nullptr, v->op, ops[0], ops[1]);
+        if (r < 0 && ops[0]->op == Op::Phi && held_on_entry(ops[0], v->op, ops[1])) r = 1;
+        if (r < 0 && ops[1]->op == Op::Phi && held_on_entry(ops[1], mirrored_compare(v->op), ops[0])) r = 1;
         return r >= 0 && (out = r, true);
     }
     switch (v->op) {
@@ -833,9 +851,10 @@ bool thread_decided_branches(Function& f, bool copy_joins) {
         }
         bool ok = true;
         for (const Block* q : b->preds) ok &= q->rpo < b->rpo;
-        for (const Block* s : b->succs) ok &= s->rpo > b->rpo;
+        bool back = false;
+        for (const Block* s : b->succs) back |= s->rpo <= b->rpo;
         if (!ok) continue;
-        if (thread_whole(b)) {
+        if (!back && thread_whole(b)) {
             edge_seen.clear();
             any = true;
             orphaned |= b->preds.empty();
@@ -850,8 +869,13 @@ bool thread_decided_branches(Function& f, bool copy_joins) {
             u32 succ = seen > 0 ? u32(seen - 1) : 0;
             if (seen < 0 && (decided = decided_edge(b, k, c))) succ = successor_taken(b, c);
             if (!decided) {
-                if (!forwardable_phi_edge(b, k)) continue;
+                if (back || !forwardable_phi_edge(b, k)) continue;
                 passed = true;
+            }
+            if (back) {
+                bool dom = false;
+                for (const Inst* p : b->phis()) dom |= p->ops[k]->block == b->succs[succ];
+                if (!dom || b->succs[succ]->rpo > b->rpo) continue;
             }
             if (!checked) ok = outside_uses(b) == 0, checked = true;
             if (!ok) break;

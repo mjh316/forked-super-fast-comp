@@ -103,11 +103,12 @@ class Widener {
             }
         }
         Vec<Pair<Inst*, Inst*>> truncs;
-        InstMap<u8> reads_trunc(f_);
+        InstMap<u8> replaced(f_);
+        for (auto& [s, w] : repl) replaced[s] = 1;
         for (Inst* v : twinned_) {
             if (stays_narrow[v]) continue;
-            if (v->op != Op::Phi && !reads_trunc[v->ops[0]] && !reads_trunc[v->ops[1]]) continue;
-            reads_trunc[v] = 1;
+            if (v->op != Op::Phi && all_users(v, [&](const Inst* u) { return has_twin(u) || replaced[u]; }))
+                continue;
             Inst* t = f_.new_inst(Op::Trunc, Ty::I32);
             set_operands(t, {memo_[v->id]});
             place(v, t);

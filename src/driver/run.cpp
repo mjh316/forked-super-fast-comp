@@ -133,14 +133,13 @@ inline int main(int argc, char** argv, int first, bool diff) {
                           : "'forked-super-fast-comp run' needs a source file: forked-super-fast-comp run <file> [args]...");
     String script = argv[i];
     Vec<String> units;
-    auto is_object = [](StringView f) { return f.ends_with(".o") || f.ends_with(".a"); };
     auto is_source = [](StringView f) {
         for (const char* x : {".c", ".i", ".cpp", ".cc", ".cxx", ".C", ".c++", ".s", ".S", ".sx"})
             if (f.ends_with(x)) return true;
         return false;
     };
     int k = i + 1;
-    for (struct stat st; k < argc && (is_source(argv[k]) || is_object(argv[k])) && ::stat(argv[k], &st) == 0 && S_ISREG(st.st_mode); ++k)
+    for (struct stat st; k < argc && (is_source(argv[k]) || is_object_path(argv[k])) && ::stat(argv[k], &st) == 0 && S_ISREG(st.st_mode); ++k)
         units.push_back(argv[k]);
     usize sources_after = units.size();
     if (k < argc && StringView(argv[k]) == "--") ++k;
@@ -190,8 +189,12 @@ inline int main(int argc, char** argv, int first, bool diff) {
         if (int s = compile({opt_level, "-w"}, e1, false); s != 0) return cleanup(), s;
         if (access(e0.c_str(), X_OK) != 0 || access(e1.c_str(), X_OK) != 0)
             cleanup(), fatal("--diff-opt: the compiles made no executable to run");
+        auto no_temp = [&] {
+            int e = errno;
+            cleanup(), fatal("cannot create a temporary file in {}: {}", dir, std::strerror(e));
+        };
         int in = temp_fd(dir);
-        if (in < 0) fatal("cannot create a temporary file in {}: {}", dir, std::strerror(errno));
+        if (in < 0) no_temp();
         if (!isatty(0)) {
             char buf[65536];
             for (long got; (got = read(0, buf, sizeof buf)) > 0;)
@@ -208,6 +211,7 @@ inline int main(int argc, char** argv, int first, bool diff) {
             Vec<String> av{script};
             for (const String& a : prog_args) av.push_back(a);
             int o = temp_fd(dir), e = temp_fd(dir);
+            if (o < 0 || e < 0) no_temp();
             lseek(in, 0, SEEK_SET);
             Res r;
             r.status = spawn(av, in, o, e, timeout, exe.c_str());

@@ -1023,6 +1023,13 @@ int first_use(const Expr* e, const Var* v, const Expr** read) {
             const Vec<Expr*>& as = e->cargs();
             for (usize i = 0; i < as.size(); ++i) {
                 bool ref = !ps || (i < ps->size() && (*ps)[i]->kind == TypeKind::Ref);
+                const Expr* x = as[i];
+                if (ref && x->kind == ExprKind::Comma && x->a && x->a->kind == ExprKind::Call && x->b
+                    && x->b->kind == ExprKind::AddrOf && x->b->a && x->b->a->kind == ExprKind::Var
+                    && x->b->a->var->is_temp && x->b->a->var != v) {
+                    if (int r = first_use(x->a, v, read)) return r;
+                    continue;
+                }
                 if (ref && expr_mentions(as[i], v)) return UseUnsure;
                 if (int r = first_use(as[i], v, read)) return r;
             }
@@ -2155,8 +2162,7 @@ void report_inline_notes(const Program& prog, Vec<IR::InlineNote> notes) {
     auto clean = [](String n) { return without_unnamed_ns(std::move(n)); };
     auto call_site = [](const Func* caller, StringView m) {
         if (usize c = m.rfind("::"); c != StringView::npos) m.remove_prefix(c + 2);
-        SrcLoc at = caller->loc, first{};   // (its definition: loc may be an earlier declaration's)
-        if (caller->def_loc.line) at = caller->def_loc;
+        SrcLoc at = caller->def_loc.line ? caller->def_loc : caller->loc, first{};
         for (u32 l = at.line; l < at.line + 400; ++l)
             if (u32 c = diag_source_find_word(l, m); c && !(l == at.line && c <= at.col)) {
                 if (!first.line) first = {l, c};
@@ -2424,9 +2430,20 @@ void Parser::check_padding() {
         if (why.empty() && lines.size() != sd->fields.size()) why = "its members are not one declaration per line";
         for (u32 l = 1; l < lines.size() && why.empty(); ++l)
             if (lines[l] != lines[l - 1] + 1) why = "its member declarations are not on consecutive lines";
+        auto names_member = [&](const Field& f) {
+            if (!f.init_pos) return true;
+            for (usize j = f.init_pos, e = initializer_end(f.init_pos); j < e; ++j) {
+                if (toks_[j].kind != Tok::Ident) continue;
+                u32 s = toks_[j].sym;
+                if (s == S_this || any_of(sd->fields, [&](const Field& g) { return g.name == s; })
+                    || any_of(sd->methods, [&](const Func* m) { return m->name == s; }))
+                    return true;
+            }
+            return false;
+        };
         if (why.empty())
             for (const Field& f : sd->fields)
-                if (f.uses_this && initializer_names_member(sd, f)) {
+                if (f.uses_this && names_member(f)) {
                     StringView n = interner().name(f.name);
                     why = "the default initializer of '" + String(n) + "' refers to other members";
                     break;
@@ -2489,22 +2506,6 @@ void Parser::check_padding() {
     }
 }
 
-// Whether f's default initializer names a member (uses_this is set for any name, as the class was not yet complete).
-bool Parser::initializer_names_member(const StructDef* sd, const Field& f) {
-    if (!f.init_pos) return true;
-    auto member = [&](auto& self, const StructDef* d, u32 sym) -> bool {
-        if (any_of(d->fields, [&](const Field& o) { return o.name == sym; }) || any_of(d->methods, [&](const Func* m) { return m->method == sym; })
-            || any_of(d->member_templates, [&](const TemplateDef* m) { return m->name == sym; }))
-            return true;
-        return any_of(d->bases, [&](const BaseSpec& b) { return !b.ty->is_struct() || !b.ty->sd || self(self, b.ty->sd, sym); });
-    };
-    for (usize j = f.init_pos, e = initializer_end(f.init_pos); j < e; ++j)
-        if (toks_[j].kind == Tok::Ident && toks_[j - 1].kind != Tok::Dot && toks_[j - 1].kind != Tok::Arrow
-            && (toks_[j].sym == S_this || member(member, sd, toks_[j].sym)))
-            return true;
-    return false;
-}
-
 String Parser::gcc_type_name(const Type* t) {
     if (t->kind == TypeKind::Ref) t = t->base;
     if (t->cv) t = t->unq;
@@ -2513,7 +2514,7 @@ String Parser::gcc_type_name(const Type* t) {
         if (cv & Type::cv_volatile) q += "volatile ";
         if (x->cv) return self(self, x->unq, u8(cv | x->cv));
         if (x->kind == TypeKind::Ptr && !x->nullp && x->base->kind != TypeKind::Func) {
-            String b = self(self, x->base, x->pcv);
+            String b = self(self, x->base, u8(x->pcv | (x->const_pointee ? Type::cv_const : 0)));
             return b + (cxx() ? "*" : " *") + (cv ? (cv & Type::cv_const ? " const" : " volatile") : "");
         }
         if (x->chr) return q + Types::str(x);
@@ -2809,7 +2810,7 @@ void Parser::check_format(const Vec<Expr*>& args, usize fmt, usize first, bool s
         return !t || t->kind == TypeKind::TParam || t->kind == TypeKind::Dep || t->kind == TypeKind::Void ? nullptr : t;
     };
     auto mismatch = [&](usize at, const String& dir, const char* want, const char* what, const Type* t, usize k) {
-        if (int_conv && (rank(t) >= RankInt || rank(pointee(t)) >= RankInt)
+        if (int_conv && (rank(t) >= RankInt || (std::strchr(want, '*') && rank(pointee(t)) >= RankInt))
             && !format_type_known(args[k]->kind == ExprKind::AddrOf && args[k]->a ? args[k]->a : args[k], cxx()))
             return;
         SrcLoc where = format_char_loc(lit, at);

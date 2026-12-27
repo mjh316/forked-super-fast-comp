@@ -216,7 +216,7 @@ inline bool sf_from_text(StringView s, const SfFormat& f, SfBits* out) {
         bool digits = false;
         for (; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) {
             digits = true;
-            if (x < 100000) x = x * 10 + (s[i] - '0');
+            if (x < (i64{1} << 40)) x = x * 10 + (s[i] - '0');
         }
         if (!digits) return false;
         scale += neg ? -x : x;

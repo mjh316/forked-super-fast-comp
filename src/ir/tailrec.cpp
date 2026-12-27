@@ -143,6 +143,8 @@ bool eliminate_tail_recursion(Function& f) {
     };
     bool int_ret = f.ret_ty == Ty::I32 || f.ret_ty == Ty::I64;
     Vec<TailSite> sites;
+    Op acc_op = Op::Add;
+    bool acc_set = false;
     for (Block* p : f.blocks) {
         Inst* v = nullptr;
         if (!return_path(p, &v)) continue;
@@ -161,13 +163,16 @@ bool eliminate_tail_recursion(Function& f) {
             sites.push_back({p, v, nullptr, nullptr});
             continue;
         }
-        if (!int_ret || v->op != Op::Add || v->block != p) continue;
+        bool ac = v->op == Op::Add || v->op == Op::Mul || v->op == Op::And || v->op == Op::Or || v->op == Op::Xor;
+        if (!int_ret || !ac || v->block != p || (acc_set && v->op != acc_op)) continue;
         for (int side = 0; side < 2; ++side) {
             Inst* c = v->ops[side];
             Inst* y = v->ops[1 - side];
             if (c == y || !is_tail_position(f, c, p, uses) || uses(v) != 1) continue;
             if (y->block == p && p->index_of(y) > p->index_of(c)) continue;
             sites.push_back({p, c, v, y});
+            acc_op = v->op;
+            acc_set = true;
             break;
         }
     }
@@ -194,7 +199,11 @@ bool eliminate_tail_recursion(Function& f) {
     IRBuilder hb = IRBuilder(f).collect(h, new_phis);
     for (usize k = 0; k < args.size(); ++k)
         if (args[k]) rp.set(args[k], phis[k] = hb.make(Op::Phi, args[k]->ty, {args[k]}));
-    Inst* acc = need_acc ? hb.make(Op::Phi, f.ret_ty, {IRBuilder(f).at_index(e, 0).constant(f.ret_ty, 0)}) : nullptr;
+    Inst* acc = nullptr;
+    if (need_acc) {
+        i64 identity = acc_op == Op::Mul ? 1 : acc_op == Op::And ? -1 : 0;
+        acc = hb.make(Op::Phi, f.ret_ty, {IRBuilder(f).at_index(e, 0).constant(f.ret_ty, identity)});
+    }
     rp.apply(f);
     h->edit_insts([&](Vec<Inst*>& v) { v.insert(v.begin(), new_phis.begin(), new_phis.end()); });
     for (auto& s : sites) {
@@ -211,7 +220,7 @@ bool eliminate_tail_recursion(Function& f) {
             if (s.combine) {
                 Inst* y = s.other;
                 y = rp.resolve(y);
-                next = IRBuilder(f).before_terminator(p).make(Op::Add, f.ret_ty, {acc, y});
+                next = IRBuilder(f).before_terminator(p).make(acc_op, f.ret_ty, {acc, y});
             }
             add_operand(acc, next);
         }
@@ -222,7 +231,7 @@ bool eliminate_tail_recursion(Function& f) {
         for (Block* b : f.blocks) {
             Inst* t = b->terminator();
             if (t->op != Op::Ret || t->ops.empty()) continue;
-            set_operand(t, 0, IRBuilder(f).before_terminator(b).make(Op::Add, f.ret_ty, {acc, t->ops[0]}));
+            set_operand(t, 0, IRBuilder(f).before_terminator(b).make(acc_op, f.ret_ty, {acc, t->ops[0]}));
         }
     f.blocks.pop_back();
     f.blocks.insert(f.blocks.begin(), e);

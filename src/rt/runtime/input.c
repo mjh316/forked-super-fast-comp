@@ -139,8 +139,7 @@ static char* __ftl_lex_float(char* sbuf, int k0, int width) {
     k++;
   }
   buf[k] = 0;
-  if (hex && !hd && !dot && k == width && k - 1 >= k0) __ftl_ipos--, buf[k - 1] = 0;
-  else if (hex && !hd && !dot) buf[0] = 0;
+  if ((hex && !hd) || (ex && (buf[k - 1] < '0' || buf[k - 1] > '9'))) buf[0] = 0;
   if (word && (buf[sk] | 32) == 'i' && k - sk > 3 && k - sk < 8) buf[0] = 0;
   return buf;
 }
@@ -190,6 +189,7 @@ static int __ftl_read_f64(double* out, int fl) {
   if (any && (c | 32) == 'e') {
     __FTL_RF_TAKE();
     if (c == '-' || c == '+') __FTL_RF_TAKE();
+    if ((unsigned)(c - '0') > 9) any = 0;
     while ((unsigned)(c - '0') < 10) __FTL_RF_TAKE();
   }
   __ftl_ipos = rp;
@@ -484,6 +484,27 @@ unsigned long __ftl_stdin_fread(void* p, unsigned long sz, unsigned long n, FILE
   unsigned long total = sz * n, k = 0;
   while (k < total) {
     if (__ftl_ipos == __ftl_ilen) {
+      struct __ftl_stream* r = __ftl_ifile;
+      if (r && !__ftl_ieof && total - k >= (unsigned long)r->cap) {
+        long fd = r - __ftl_files, at = r->boff + __ftl_ilen, got;
+        __builtin_syscall(__FTL_NR_lseek, fd, at, 0);
+        do got = __builtin_syscall(__FTL_NR_read, fd, (long)(d + k), (long)(total - k));
+        while (got == -4);
+        if (got <= 0) {
+          if (got < 0) r->err = 1, errno = (int)-got;
+          else __ftl_ieof = 1, __ftl_eof_hits++;
+          break;
+        }
+        r->data = r->base + __FTL_UNGET_ROOM;
+        r->boff = at + got;
+        r->len = 0;
+        r->ungot = 0;
+        __ftl_isrc = r->data;
+        __ftl_idrop += __ftl_ilen;
+        __ftl_ilen = __ftl_ipos = 0;
+        k += (unsigned long)got;
+        continue;
+      }
       int c = __ftl_getc();
       if (c < 0) break;
       d[k++] = (char)c;
@@ -724,7 +745,7 @@ static int __ftl_vscan_at(const char* f, char* ap, long start) {
       }
     } else if (cv == 'd' || cv == 'i' || cv == 'u' || cv == 'o' || cv == 'x' || cv == 'X' || cv == 'b') {
       int base = cv == 'o' ? 8 : (cv == 'x' || cv == 'X') ? 16 : cv == 'i' ? 0 : cv == 'b' ? 2 : 10;
-      int neg = 0, w = 0, c = __ftl_peekc(), digits = 0, ovf = 0;
+      int neg = 0, w = 0, c = __ftl_peekc(), digits = 0, ovf = 0, pfx = 0;
       if (*f == 'p' && c == '(' && width >= 5) {
         for (const char* q = "(nil)"; *q; q++, __ftl_ipos++)
           if (__ftl_peekc() != *q) return n;
@@ -736,8 +757,8 @@ static int __ftl_vscan_at(const char* f, char* ap, long start) {
         w++;
         digits = 1;
         int c2 = __ftl_peekc();
-        if ((c2 == 'x' || c2 == 'X') && w < width && base != 2) { __ftl_ipos++; w++; base = 16; }
-        else if ((c2 == 'b' || c2 == 'B') && w < width && base != 16) { __ftl_ipos++; w++; base = 2; }
+        if ((c2 == 'x' || c2 == 'X') && w < width && base != 2) { __ftl_ipos++; w++; base = 16; pfx = 1; }
+        else if ((c2 == 'b' || c2 == 'B') && w < width && base != 16) { __ftl_ipos++; w++; base = 2; pfx = 1; }
         else if (base == 0) base = 8;
         c = __ftl_peekc();
       }
@@ -753,7 +774,7 @@ static int __ftl_vscan_at(const char* f, char* ap, long start) {
         __ftl_ipos++;
         c = __ftl_peekc();
       }
-      if (!digits) return n;
+      if (!digits || (pfx && digits == 1)) return n;
       if (cv == 'd' || cv == 'i') {
         if (ovf || v > (neg ? 1UL << 63 : (1UL << 63) - 1)) v = neg ? 1UL << 63 : (1UL << 63) - 1, neg = 0, errno = 34;
       } else if (ovf) {
@@ -917,7 +938,7 @@ static int __ftl_sscan_one(const char* s, const char* f, char* ap) {
   for (f++; *f == 'l' || *f == 'h' || *f == 'z' || *f == 'j' || *f == 't' || *f == 'q'; f++)
     len = *f == 'h' ? (len == 1 ? 2 : 1) : *f == 'l' && len == 3 ? 4 : *f == 'l' ? 3 : 4;
   char cv = *f;
-  if (f[1] || !(cv == 'd' || cv == 'u' || cv == 'x' || cv == 'X' || cv == 'f' || cv == 'e' || cv == 'g')) return -2;
+  if (!(cv == 'd' || cv == 'u' || cv == 'x' || cv == 'X' || cv == 'f' || cv == 'e' || cv == 'g') || f[1]) return -2;
   while (__ftl_isspace((unsigned char)*s)) s++;
   if (!*s) return -1;
   const char* p = s + (*s == '-' || *s == '+');

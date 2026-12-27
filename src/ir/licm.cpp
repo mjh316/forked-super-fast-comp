@@ -96,11 +96,9 @@ static void reassociate_for_licm(Function& f, const Vec<Block*>& body, Vec<u8>& 
 }
 
 static bool dereferenceable_at(
-    const Function& f, const Inst* load, Block* pre, bool allow_ref_params, bool allow_below, Vec<Block*>& stack,
-    Vec<Block*>& seen
+    const Function& f, const Inst* a, i64 w, Block* pre, bool allow_ref_params, bool allow_below, Vec<Block*>& stack,
+    Vec<Block*>& seen, int depth = 0
 ) {
-    const Inst* a = load->ops[0];
-    i64 w = ty_size(load->mem);
     auto [root, off] = base_offset(a, false, 1);
     auto same = [&](const Inst* i) {
         const Inst* x = i->ops[0];
@@ -165,6 +163,15 @@ static bool dereferenceable_at(
             const Inst* i = b->insts[k];
             if ((i->op == Op::Load || i->op == Op::Store) && same(i) && (!past_growth || ref_obj)) return true;
             if (barrier(i)) return false;
+        }
+        if (a->op == Op::Phi && a->block == b && depth < 2 && !grows && !past_growth && b->preds.size() <= 4
+            && b->preds.size() == a->ops.size()) {
+            for (usize k = 0; k < b->preds.size(); ++k)
+                if (b->preds[k] == b
+                    || !dereferenceable_at(f, a->ops[k], w, b->preds[k], allow_ref_params, allow_below, stack, seen,
+                                           depth + 1))
+                    return false;
+            return true;
         }
         if (in_ref && b->preds.empty()) return true;
         Block* d = b->preds.size() == 1 ? b->preds[0] : b->idom;
@@ -440,7 +447,7 @@ bool hoist_loop_invariants(const Module& m, Function& f, bool calls_only, bool* 
                     if (ok && rounding_math && raises_fp_flag(i)) ok = on_entry();
                     if (!calls_only && i->op == Op::Load && !writes.clobbers_load(ai, i)
                         && ((dominates_all(x, exiting) && in_object(m, i)) || on_entry()
-                            || dereferenceable_at(f, i, pre, body.size() <= 8 && !x->cold,
+                            || dereferenceable_at(f, i->ops[0], ty_size(i->mem), pre, body.size() <= 8 && !x->cold,
                                                   !x->cold && !big && !has_calls(), walk_stack, walk_seen)))
                         ok = true;
                     if (hoistable_call(i, calls_only) && on_entry()

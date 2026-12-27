@@ -20,6 +20,7 @@ source.
 ## More
 
 - Docs: [start here](docs/start-here.md)
+- Maintainers: [merging upstream versions](docs/upstream.md)
 - News: [GitHub releases](https://github.com/mjh316/forked-super-fast-comp/releases)
 - Issues: [GitHub issues](https://github.com/mjh316/forked-super-fast-comp/issues)
 

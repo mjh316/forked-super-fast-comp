@@ -382,6 +382,15 @@ void diag_set_system_dirs(Vec<String> dirs) {
         if (String r = real_path(dirs[k].c_str()); !r.empty() && r != dirs[k]) dirs.push_back(std::move(r));
     system_dirs = std::move(dirs);
 }
+static Vec<String> quiet_files;
+void diag_set_quiet_files(Vec<String> files) { quiet_files = std::move(files); }
+static bool line_in_quiet_file(u32 line) {
+    if (quiet_files.empty()) return false;
+    const char* f;
+    u32 l;
+    map_line(line, &f, &l, false);
+    return any_of(quiet_files, [&](const String& q) { return q == f; });
+}
 bool diag_line_in_system_header(u32 line) {
     if (system_dirs.empty()) return false;
     const char* f;
@@ -397,15 +406,6 @@ bool diag_line_in_system_header(u32 line) {
     static thread_local String last_real;
     if (f != last) last = f, last_real = real_path(f);
     return !last_real.empty() && under(last_real);
-}
-static Vec<String> compiled_files;
-void diag_set_compiled_files(Vec<String> files) { compiled_files = std::move(files); }
-static bool line_already_compiled(u32 line) {
-    if (compiled_files.empty()) return false;
-    const char* f;
-    u32 l;
-    map_line(line, &f, &l, false);
-    return std::ranges::contains(compiled_files, StringView(f));
 }
 bool diag_line_in_header(u32 line) {
     const char* f;
@@ -669,7 +669,7 @@ static void warning_text(Warn w, SrcLoc loc, const Message& m) {
     DiagState& d = diag_state();
     u8 level = warn_on(w) && soft_depth == 0 ? pragma_level(w, loc) : PragmaIgnored;
     if (level == PragmaIgnored || (level == PragmaNone && !d.enabled[int(w)]) || diag_line_in_system_header(loc.line)
-        || (w != Warn::Odr && line_already_compiled(loc.line))) {
+        || line_in_quiet_file(loc.line)) {
         d.pend = Pending{};
         return;
     }
