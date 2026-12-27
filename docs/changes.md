@@ -17,6 +17,8 @@
 - Boost (Hana, MultiIndex, JSON, Beast, Multiprecision, Xpressive) and range-v3 build.
 - Several files that spell out the same class, enumeration or template share it, as the one-definition rule allows.
 - `alignas` on a bit-field is an error.
+- `std::map`, `std::set` and the multi versions with number, enum or pointer keys take a page that fits their size
+  while they have at most 6 entries, not 512 bytes: programs with many tiny maps are faster and use less memory.
 
 The versions below are Rysana's releases of FTLC, before this fork.
 
