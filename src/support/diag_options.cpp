@@ -119,11 +119,11 @@ constexpr Pair<StringView, StringView> pragma_aliases[] = {
     {"logical-op", "redundant-expr"}, {"reorder-ctor", "reorder"},
     {"delete-non-abstract-non-virtual-dtor", "delete-non-virtual-dtor"}};
 StringView warn_alias(StringView name, bool pragma = false) {
-    for (auto [a, ftlc] : warn_aliases)
-        if (name == a) return ftlc;
+    for (auto [a, own] : warn_aliases)
+        if (name == a) return own;
     if (pragma)
-        for (auto [a, ftlc] : pragma_aliases)
-            if (name == a) return ftlc;
+        for (auto [a, own] : pragma_aliases)
+            if (name == a) return own;
     return name;
 }
 }

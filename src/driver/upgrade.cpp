@@ -20,15 +20,15 @@
 namespace Ftl {
 
 inline String experimental_host(bool color) {
-    return String(color ? "\x1b[1;33m" : "") + "experimental:" + (color ? "\x1b[0m" : "") + " FTLC on "
-           + experimental_host_name + " is not yet tested like x86-64 Linux; see https://rysana.com/ftlc\n";
+    return String(color ? "\x1b[1;33m" : "") + "experimental:" + (color ? "\x1b[0m" : "") + " forked-super-fast-comp on "
+           + experimental_host_name + " is not yet tested like x86-64 Linux; see https://github.com/mjh316/forked-super-fast-comp\n";
 }
 
 }
 
 namespace Ftl::Upgrade {
 
-inline constexpr const char* site = "https://rysana.com/ftlc/";
+inline constexpr const char* site = "https://github.com/mjh316/forked-super-fast-comp/releases/";
 
 struct Style {
     const char *bold, *dim, *head, *good, *red, *reset;
@@ -42,13 +42,13 @@ inline int fail(const char* fmt, const String& a = {}, const String& b = {}) {
     char buf[2048];
     std::snprintf(buf, sizeof buf, fmt, a.c_str(), b.c_str());
     String m = buf;
-    if (!m.contains("ftlc is unchanged")) m.insert(min(m.find('\n'), m.size()), ": ftlc is unchanged");
+    if (!m.contains("forked-super-fast-comp is unchanged")) m.insert(min(m.find('\n'), m.size()), ": forked-super-fast-comp is unchanged");
     Style s = style();
-    std::fprintf(stderr, "%sftlc:%s %serror:%s upgrade: %s\n", s.bold, s.reset, s.red, s.reset, m.c_str());
+    std::fprintf(stderr, "%sforked-super-fast-comp:%s %serror:%s upgrade: %s\n", s.bold, s.reset, s.red, s.reset, m.c_str());
     return 1;
 }
 
-inline constexpr const char* usage_args = "ftlc upgrade [<version>] [--check] [--force]";
+inline constexpr const char* usage_args = "forked-super-fast-comp upgrade [<version>] [--check] [--force]";
 
 inline int help() {
     Style s = style();
@@ -63,7 +63,7 @@ inline int help() {
 
 inline int usage_error(const char* arg, const char* what = "unknown argument") {
     Style s = style();
-    std::fprintf(stderr, "%sftlc:%s %serror:%s upgrade: %s '%s'\n\n%sUsage:%s  %s   (see %sftlc upgrade --help%s)\n",
+    std::fprintf(stderr, "%sforked-super-fast-comp:%s %serror:%s upgrade: %s '%s'\n\n%sUsage:%s  %s   (see %sforked-super-fast-comp upgrade --help%s)\n",
                  s.bold, s.reset, s.red, s.reset, what, arg, s.bold, s.reset, usage_args, s.bold, s.reset);
     return 2;
 }
@@ -134,7 +134,7 @@ inline int run_child(const String& file, const Vec<String>& args, String* out = 
 }
 
 inline int http_status = 0;
-inline int fetch(const String& url, const String& file, usize max, const char*& tool, bool redirects = false) {
+inline int fetch(const String& url, const String& file, usize max, const char*& tool) {
     pending[file.copy(pending, sizeof pending - 1)] = 0;
     int ws = -1;
     String code;
@@ -145,7 +145,7 @@ inline int fetch(const String& url, const String& file, usize max, const char*& 
                               "1", "--speed-time", "30", "-w", "%{http_code}", "-o", file, url},
                        &code);
     else if (String wget = find_tool(tool = "wget"); !wget.empty())
-        ws = run_child(wget, {"wget", "--no-config", "-q", redirects ? "--max-redirect=5" : "--max-redirect=0",
+        ws = run_child(wget, {"wget", "--no-config", "-q", "--max-redirect=5",
                               "--timeout=30", "--tries=2", "-O", file, url});
     else return -1;
     if (code.size() == 3 && code.find_first_not_of("0123456789") == String::npos) http_status = std::stoi(code);
@@ -162,7 +162,7 @@ inline int fetch_failed(int status, const char* tool, const String& url) {
     if (not_found(status, tool) && http_status == 404)
         return fail(url.ends_with("/latest.txt") ? "the server has no release list at %s" : "the server has no %s", url);
     if (not_found(status, tool))
-        return fail("the server returned an error for %s: ftlc is unchanged; try again later", url);
+        return fail("the server returned an error for %s: forked-super-fast-comp is unchanged; try again later", url);
     bool connection = tool[0] == 'c' ? status == 6 || status == 7 || status == 28 : status == 4;
     return fail(connection ? "cannot reach %s (no network?)" : "cannot download %s", url);
 }
@@ -177,11 +177,11 @@ inline int main(int argc, char** argv) {
     String host = String(machine == "x86_64" ? "x64" : machine == "aarch64" || machine == "arm64" ? "a64" : machine)
                   + "-" + (system == "Linux" ? "linux" : system == "Darwin" ? "macos" : String(system));
     if (host != target_name())
-        return fail("this ftlc compiles for %s but runs on %s: see https://rysana.com/ftlc", target_name(), host);
+        return fail("this forked-super-fast-comp compiles for %s but runs on %s: see https://github.com/mjh316/forked-super-fast-comp", target_name(), host);
     signal(SIGINT, on_signal), signal(SIGTERM, on_signal);
     const char* tool = "";
     auto get = [&](const String& url, String& text) {
-        String file = temp_root() + "/ftlc-upgrade-XXXXXX";
+        String file = temp_root() + "/forked-super-fast-comp-upgrade-XXXXXX";
         int fd = mkstemp(file.data());
         if (fd < 0) return fail("cannot create a temporary file in %s", temp_root()), -2;
         close(fd);
@@ -190,10 +190,10 @@ inline int main(int argc, char** argv) {
         unlink(file.c_str());
         return got;
     };
-    String version = wanted ? wanted : "", now = ftlc_public_version;
+    String version = wanted ? wanted : "", now = forked_super_fast_comp_public_version;
     Style s = style();
     if (!wanted) {
-        String url = String(site) + "latest.txt", text;
+        String url = String(site) + "latest/download/latest.txt", text;
         int got = get(url, text);
         if (got == -2) return 1;
         if (got) return fetch_failed(got, tool, url);
@@ -201,15 +201,15 @@ inline int main(int argc, char** argv) {
         if (!release_version(version)) return fail("%s is not a version", url);
         int order = Semver::compare(version, now);
         if (order == 0 && !force)
-            return std::printf("ftlc %s%s%s is up to date\n", s.bold, now.c_str(), s.reset), 0;
+            return std::printf("forked-super-fast-comp %s%s%s is up to date\n", s.bold, now.c_str(), s.reset), 0;
         if (order < 0 && !force)
-            return std::printf("ftlc %s%s%s is newer than the latest release, %s%s%s: nothing to do "
-                               "(ftlc upgrade %s installs it)\n",
+            return std::printf("forked-super-fast-comp %s%s%s is newer than the latest release, %s%s%s: nothing to do "
+                               "(forked-super-fast-comp upgrade %s installs it)\n",
                                s.bold, now.c_str(), s.reset, s.dim, version.c_str(), s.reset, version.c_str()), 0;
     } else if (version == now && !force && !check)
-        return std::printf("ftlc %s%s%s %sis installed%s already (--force installs it again)\n", s.bold, now.c_str(),
+        return std::printf("forked-super-fast-comp %s%s%s %sis installed%s already (--force installs it again)\n", s.bold, now.c_str(),
                            s.reset, s.good, s.reset), 0;
-    String base = String(site) + "releases/" + version + "/", sums, want, asset = "ftlc-" + host;
+    String base = String(site) + "download/" + version + "/", sums, want, asset = "forked-super-fast-comp-" + host;
     int got = get(base + "checksums.txt", sums);
     if (got == -2) return 1;
     if (got && not_found(got, tool) && http_status == 404) return fail("no release %s", version);
@@ -224,9 +224,9 @@ inline int main(int argc, char** argv) {
         rest.remove_prefix(min(e + 1, rest.size()));
     }
     if (want == "-") return fail("%s is not a checksum list (two lines for %s)", base + "checksums.txt", asset);
-    if (want.empty()) return fail("%s has no ftlc for %s", version, host);
+    if (want.empty()) return fail("%s has no forked-super-fast-comp for %s", version, host);
     if (check) {
-        std::printf("ftlc %s%s%s %sis available%s for %s %s(this is %s)%s\n", s.bold, version.c_str(), s.reset, s.good,
+        std::printf("forked-super-fast-comp %s%s%s %sis available%s for %s %s(this is %s)%s\n", s.bold, version.c_str(), s.reset, s.good,
                     s.reset, host.c_str(), s.dim, now.c_str(), s.reset);
         if constexpr (host_is_experimental) std::fputs(experimental_host(*s.bold).c_str(), stdout);
         return 0;
@@ -236,32 +236,32 @@ inline int main(int argc, char** argv) {
     String self(exe, usize(std::max<ssize_t>(n, 0)));
     if (self.ends_with(" (deleted)")) self.clear();
     String dir = self.substr(0, self.rfind('/'));
-    constexpr const char* reinstall = "  curl -fsSL https://ftlc.sh | bash";
+    constexpr const char* reinstall = "  https://github.com/mjh316/forked-super-fast-comp/blob/master/docs/install.md";
     if (self.empty())
-        return fail("cannot find the running compiler's file: ftlc is unchanged; reinstall with\n%s", reinstall);
+        return fail("cannot find the running compiler's file: forked-super-fast-comp is unchanged; reinstall it:\n%s", reinstall);
     if (access(dir.c_str(), W_OK) != 0)
-        return fail("cannot write to %s: ftlc is unchanged; reinstall without sudo:\n%s", dir, reinstall);
+        return fail("cannot write to %s: forked-super-fast-comp is unchanged; reinstall it without sudo:\n%s", dir, reinstall);
     struct stat st{};
     if (stat(self.c_str(), &st) != 0) st.st_mode = 0755;
-    String temp = dir + "/.ftlc-upgrade-XXXXXX", bytes, url = base + asset;
+    String temp = dir + "/.forked-super-fast-comp-upgrade-XXXXXX", bytes, url = base + asset;
     int fd = mkstemp(temp.data());
     if (fd < 0) return fail("cannot create a temporary file in %s", dir);
     close(fd);
-    got = fetch(url, temp, usize{256} << 20, tool, true);
+    got = fetch(url, temp, usize{256} << 20, tool);
     if (got != 0 || !read_regular_file(temp, bytes)) {
         unlink(temp.c_str());
         return fetch_failed(got ? got : 23, tool, url);
     }
     if (String sum = sha256_hex(bytes); sum != want) {
         unlink(temp.c_str());
-        return fail("the download's SHA-256 is %s, not %s as listed: ftlc is unchanged", sum, want);
+        return fail("the download's SHA-256 is %s, not %s as listed: forked-super-fast-comp is unchanged", sum, want);
     }
     if (chmod(temp.c_str(), st.st_mode & 07777) != 0 || rename(temp.c_str(), self.c_str()) != 0) {
         String error = std::strerror(errno);
         unlink(temp.c_str());
         return fail("cannot replace %s: %s", self, error);
     }
-    std::printf("ftlc %s%s%s %sinstalled%s %s(was %s)%s\n\nWhat changed:   %shttps://rysana.com/ftlc/news%s\n", s.bold,
+    std::printf("forked-super-fast-comp %s%s%s %sinstalled%s %s(was %s)%s\n\nWhat changed:   %shttps://github.com/mjh316/forked-super-fast-comp/releases%s\n", s.bold,
                 version.c_str(), s.reset, s.good, s.reset, s.dim, now.c_str(), s.reset, s.head, s.reset);
     if constexpr (host_is_experimental) std::fputs(experimental_host(*s.bold).c_str(), stdout);
     return 0;
@@ -272,9 +272,9 @@ inline int main(int argc, char** argv) {
     const char* wanted = nullptr;
     if (int e = parse(argc, argv, check, force, wanted)) return e;
 #if defined(__wasi__)
-    return fail("is not available in the WebAssembly ftlc: download the new ftlc from https://rysana.com/ftlc");
+    return fail("is not available in the WebAssembly forked-super-fast-comp: download the new forked-super-fast-comp from https://github.com/mjh316/forked-super-fast-comp");
 #else
-    return fail("is not available on Windows yet: download the new ftlc from https://rysana.com/ftlc");
+    return fail("is not available on Windows yet: download the new forked-super-fast-comp from https://github.com/mjh316/forked-super-fast-comp");
 #endif
 }
 #endif

@@ -1,16 +1,16 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#define FTLC_MKIMAGE
+#define FORKED_SUPER_FAST_COMP_MKIMAGE
 #include "support/support.cpp"
 #include "front/lexer.cpp"
 #include "front/libimage.cpp"
 #include "front/unsupported.cpp"
 #include "runtime_embed.cpp"
-#if defined(FTLC_PLUGINS)
-#define FTLC_PLUGIN_SUPPORT(name, text) \
-    namespace { const Ftl::PluginSupportText ftlc_plugin_support_##name{#name, text}; }
-#include "ftlc_plugin_supports.inc"
+#if defined(FORKED_SUPER_FAST_COMP_PLUGINS)
+#define FORKED_SUPER_FAST_COMP_PLUGIN_SUPPORT(name, text) \
+    namespace { const Ftl::PluginSupportText forked_super_fast_comp_plugin_support_##name{#name, text}; }
+#include "forked_super_fast_comp_plugin_supports.inc"
 #endif
 
 namespace {
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (String text; !Ftl::read_regular_file("src/unity.cpp", text))
-        Ftl::fatal("cannot read 'src/unity.cpp': run mkimage in FTLC's top directory");
+        Ftl::fatal("cannot read 'src/unity.cpp': run mkimage in forked-super-fast-comp's top directory");
     String img = Ftl::build_library_image();
     write_if_changed(argv[1], img);
     String embed_path = argv[2], bin = argv[1];

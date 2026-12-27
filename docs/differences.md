@@ -1,15 +1,16 @@
-# How FTLC differs from GCC and Clang
+# How forked-super-fast-comp differs from GCC and Clang
 
-FTLC compiles ordinary C23 and C++23 as GCC and Clang do. The differences below are deliberate. A feature FTLC
-does not support gives one error (the few noted below throw at run time instead):
+forked-super-fast-comp compiles ordinary C23 and C++23 as GCC and Clang do. The differences below are deliberate. A
+feature forked-super-fast-comp does not support gives one error (the few noted below throw at run time instead):
 
-    error: FTLC does not support <feature>
+    error: forked-super-fast-comp does not support <feature>
 
 ## Building
 
 - The output is one executable: static on Linux; on macOS and Windows it links only the system's own libraries.
   No shared libraries; `dlopen` returns null.
-- FTLC links only what it compiles: no prebuilt `.o`, `.a` or `.so`. Put a library's sources on the command line.
+- forked-super-fast-comp links only what it compiles: no prebuilt `.o`, `.a` or `.so`. Put a library's sources on
+  the command line.
 - `-f` options are a fixed list: an unknown one is an error. `-ffast-math` has no effect.
 - On Linux and Windows executables load at a fixed address (no PIE); on Linux the stack and the heap are still
   randomized. `-D_FORTIFY_SOURCE` and `-D_GLIBCXX_ASSERTIONS` have no effect. `-fhardened` turns on heap checks,
@@ -31,7 +32,8 @@ does not support gives one error (the few noted below throw at run time instead)
 
 ## Numbers
 
-- Math results can differ from glibc's in the last digit; FTLC's are usually the correctly rounded ones.
+- Math results can differ from glibc's in the last digit; forked-super-fast-comp's are usually the correctly rounded
+  ones.
 - Math functions report errors through the floating-point flags. A few also set `errno`: sin, cos, tan, sincos,
   sinh, cosh, acosh, atanh, log10, erfc, tgamma, lgamma, and their `float` forms but sinf, cosf and sincosf; the
   `long double` forms do not.
@@ -44,10 +46,14 @@ does not support gives one error (the few noted below throw at run time instead)
 ## Libraries
 
 - `rand()` is a PCG generator: seeded sequences differ from GCC's. Fast engines: `ftl::pcg32`, `ftl::pcg64`.
-- FTLC's own additions (`<ftl/debug.h>`, `<ftl/sha256.h>`, the PCG engines): [library additions](library.md).
-- Seeded `<random>` distributions, `std::shuffle` and `std::sample` print other values than GCC's, also under `-fstrict-std`; the engines (`std::mt19937` ...), `std::seed_seq` and `std::generate_canonical` match.
-- `std::sort`, `std::partial_sort`, `std::nth_element` and the heap functions may leave equal elements (`-0.0` and `0.0`, records with equal keys) in another order than GCC, and make a different number of copies and moves.
-- The C++17 Bessel functions (`std::cyl_bessel_j`, `std::cyl_neumann`, `std::sph_bessel` ...) are not provided, and `__cpp_lib_math_special_functions` is not defined; a call is a compile error.
+- forked-super-fast-comp's own additions (`<ftl/debug.h>`, `<ftl/sha256.h>`, the PCG engines):
+  [library additions](library.md).
+- Seeded `<random>` distributions, `std::shuffle` and `std::sample` print other values than GCC's, also under
+  `-fstrict-std`; the engines (`std::mt19937` ...), `std::seed_seq` and `std::generate_canonical` match.
+- `std::sort`, `std::partial_sort`, `std::nth_element` and the heap functions may leave equal elements (`-0.0` and
+  `0.0`, records with equal keys) in another order than GCC, and make a different number of copies and moves.
+- The C++17 Bessel functions (`std::cyl_bessel_j`, `std::cyl_neumann`, `std::sph_bessel` ...) are not provided, and
+  `__cpp_lib_math_special_functions` is not defined; a call is a compile error.
 - `std::vector<bool>` stores one byte per element.
 - `sizeof` of library types differs (`std::string` is 24 bytes).
 - `std::regex` is ECMAScript only: a POSIX grammar compiles and throws `std::regex_error` at run time.

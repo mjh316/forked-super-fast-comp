@@ -1215,7 +1215,7 @@ struct Preprocessor {
         static UnorderedSet<u32> set = [] {
             UnorderedSet<u32> r;
             for (auto& [n, _] : inttypes_macros()) r.insert(interner().intern(n));
-            static const char* const names[] = {"__FTLC__", "__attribute__", "__attribute", "__extension__",
+            static const char* const names[] = {"__FORKED_SUPER_FAST_COMP__", "__FTLC__", "__attribute__", "__attribute", "__extension__",
                 "__restrict", "__restrict__", "restrict", "_Noreturn", "__inline", "__inline__", "__asm__", "__STDC__",
                 "__const", "__const__", "__signed", "__signed__", "__volatile", "__volatile__", "__complex", "__real",
                 "__imag",
@@ -1388,6 +1388,7 @@ struct Preprocessor {
         int_macro("__STDC_EMBED_NOT_FOUND__", 0);
         int_macro("__STDC_EMBED_FOUND__", 1);
         int_macro("__STDC_EMBED_EMPTY__", 2);
+        int_macro("__FORKED_SUPER_FAST_COMP__", 1);
         int_macro("__FTLC__", 1);
         int_macro("__FTLC_LOAD__", 1);
         int_macro(arch_int_macro, 1);
@@ -1455,7 +1456,7 @@ struct Preprocessor {
             }
         }
         if (lex_options.strict_std) int_macro("__FTL_STRICT_STD", 1);
-        text_macros("__VERSION__ \"ftlc\"\n");
+        text_macros("__VERSION__ \"forked-super-fast-comp\"\n");
         for (const char* text : {gnu_type_macros, gnu_compiler_macros, arch_macros, os_macros, gnu_float_macros})
             text_macros(text);
         text_macros(gnu_double_c(lex_options.cxx));
@@ -2197,7 +2198,7 @@ struct Preprocessor {
         return name;
     }
     void embed(SrcLoc loc) {
-        if (in_args) fatal(loc, "#embed among a macro's arguments is not supported by FTLC yet");
+        if (in_args) fatal(loc, "#embed among a macro's arguments is not supported by forked-super-fast-comp yet");
         if (at_line_end()
             || (in[i].kind != Tok::StrLit && !(program_files && (in[i].kind == Tok::Lt || in[i].kind == Tok::Ident))))
             fatal(loc, "#embed expects \"FILENAME\"");
@@ -2233,7 +2234,7 @@ struct Preprocessor {
                 }
                 if ((limit = pp_const_expr(std::move(ex), loc)) < 0) fatal(loc, "#embed limit() is negative");
             } else {
-                fatal_printf(in[i].loc(), in[i + 1].kind == Tok::ColonColon ? "#embed parameter '%s' is not supported by FTLC yet"
+                fatal_printf(in[i].loc(), in[i + 1].kind == Tok::ColonColon ? "#embed parameter '%s' is not supported by forked-super-fast-comp yet"
                                                                    : "unknown #embed parameter '%s'", spell(in[i]).c_str());
             }
         }
@@ -2640,7 +2641,7 @@ struct Preprocessor {
             } else if (!at_line_end() && in[i].kind == Tok::Ident && interner().name(in[i].sym) == "weak"
                        && in[i + 1].kind == Tok::Ident && !in[i + 1].line_start) {
                 if (in[i + 2].kind == Tok::Assign && !in[i + 2].line_start)
-                    fatal(loc, "FTLC does not support #pragma weak NAME = TARGET");
+                    fatal(loc, "forked-super-fast-comp does not support #pragma weak NAME = TARGET");
                 lx.weak_vars.insert(u64(unit_at) << 32 | in[i + 1].sym);
             } else {
                 if (!at_line_end() && in[i].kind == Tok::Ident && in[i].sym == sym_gcc) ++i;
@@ -3691,7 +3692,7 @@ struct Preprocessor {
     void include_file(SrcLoc loc, i32 f) {
         if (f == ProgramFiles::EmptyName) fatal(loc, "empty file name in #include");
         if (f < 0) fatal(loc, "'{}' file not found", program_files->missing[-3 - f]);
-        if (in_args) fatal(loc, "#include among a macro's arguments is not supported by FTLC yet");
+        if (in_args) fatal(loc, "#include among a macro's arguments is not supported by forked-super-fast-comp yet");
         auto file = u32(f);
         program_files->taken.push_back({loc.line, file});
         u32 twin = program_files->id_file[program_files->id[file]];
@@ -4287,7 +4288,7 @@ struct Preprocessor {
     }
 };
 
-#if defined(FTLC_MKIMAGE)
+#if defined(FORKED_SUPER_FAST_COMP_MKIMAGE)
 Shared<MacroTable> predefined_core_table(LexResult& lx) {
     bool spellings = lex_options.spellings, x87 = x87_long_double;
     lex_options.spellings = true;

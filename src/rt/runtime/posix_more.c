@@ -831,7 +831,7 @@ int dlclose(void* handle) { return __ftl_dl_failed = 1, -1; }
 char* dlerror(void) {
   int failed = __ftl_dl_failed;
   __ftl_dl_failed = 0;
-  return failed ? "FTLC does not support dynamic loading" : 0;
+  return failed ? "forked-super-fast-comp does not support dynamic loading" : 0;
 }
 int dladdr(const void* addr, Dl_info* info) { return 0; }
 #if !defined(__x86_64__)

@@ -3,7 +3,7 @@
 ## Reading a diagnostic
 
 ```
-$ ftlc l.cpp
+$ forked-super-fast-comp l.cpp
 l.cpp:4:33: warning: 'v.push_back' inside a range-for over 'v' [-Witerator-invalidation]
   4 |     for (int x : v) if (x == 2) v.push_back(4);
     |                  -              ^^^^^^^^^^^ may reallocate 'v' while the loop iterates over it
@@ -15,7 +15,7 @@ The first line has GCC's form (`file:line:col: error|warning: message [-Wname]`)
 it. Labels under the source show the parts involved; `help:` says what to do.
 
 ```
-$ ftlc -c s.cpp
+$ forked-super-fast-comp -c s.cpp
 s.cpp:2:49: error: static assertion failed: a pixel is 4 bytes
   2 | template <class T> struct Pixel { static_assert(sizeof(T) == 4, "a pixel is 4 bytes"); T rgba; };
     |                                                 ^^^^^^^^^^^^^^ false
@@ -27,21 +27,22 @@ s.cpp:2:49: error: static assertion failed: a pixel is 4 bytes
 ## Fixes
 
 ```
-$ ftlc t.c
+$ forked-super-fast-comp t.c
 t.c:4:5: error: use of undeclared identifier 'prinft'
   4 |     prinft("%d\n", count);
     |     ^^^^^^ did you mean 'printf'?
 
-1 error; ftlc --fix fixes 1
+1 error; forked-super-fast-comp --fix fixes 1
 ```
 
-`ftlc --fix` applies only fixes FTLC is sure of; a suggestion with two reasonable answers (`=` or `==`?) is shown and left to you.
+`forked-super-fast-comp --fix` applies only fixes forked-super-fast-comp is sure of; a suggestion with two
+reasonable answers (`=` or `==`?) is shown and left to you.
 
 ## Warnings
 
 Many warnings are on by default; `-Wall` adds more, `-Wextra` a few more, `-Weverything` all but `-Wperf` and
 `-Winclude`. Each prints its name: `-Wno-<name>` turns it off, `-Werror=<name>` makes it an error;
-`#pragma GCC diagnostic` works. FTLC also finds common C++ mistakes, on by default:
+`#pragma GCC diagnostic` works. forked-super-fast-comp also finds common C++ mistakes, on by default:
 
 - `dangling`: a reference, pointer or view that outlives what it points to.
 - `use-after-move`: a variable used after it was moved from.
@@ -51,8 +52,8 @@ Many warnings are on by default; `-Wall` adds more, `-Wextra` a few more, `-Weve
 - `joinable-thread`, `bad-comparator` (`<=` in a sort), `int-division`, `infinite-recursion`, `self-assign`.
 
 `-Wall` adds `unreachable-code`, `duplicated-branches`, `implicit-fallthrough`, `missing-override`,
-`range-loop-copy` and more (`ftlc help warnings` lists them). `-Wperf` warns about slow code (a map searched twice,
-calls not inlined and why); `-Winclude` finds includes that are not needed or missing.
+`range-loop-copy` and more (`forked-super-fast-comp help warnings` lists them). `-Wperf` warns about slow code (a
+map searched twice, calls not inlined and why); `-Winclude` finds includes that are not needed or missing.
 
 ## JSON
 
@@ -71,6 +72,6 @@ Columns count bytes from 1. A command-line error (exit 2) and an internal error 
 - 0: success (warnings allowed).
 - 1: errors in the program (with `-Werror`, warnings too).
 - 2: a wrong command line; nothing was compiled.
-- 4: an internal compiler error: please [report it](https://rysana.com/ftlc/issues).
+- 4: an internal compiler error: please [report it](https://github.com/mjh316/forked-super-fast-comp/issues).
 
-`ftlc run` returns the program's own exit code.
+`forked-super-fast-comp run` returns the program's own exit code.

@@ -1,14 +1,14 @@
 ---
 name: Bug
-about: FTLC compiles something wrongly, rejects valid code, or crashes
+about: forked-super-fast-comp compiles something wrongly, rejects valid code, or crashes
 ---
 
-**Version** (`ftlc --version`):
+**Version** (`forked-super-fast-comp --version`):
 
 **Command:**
 
 ```
-ftlc ...
+forked-super-fast-comp ...
 ```
 
 **Source** (as small as you can make it):

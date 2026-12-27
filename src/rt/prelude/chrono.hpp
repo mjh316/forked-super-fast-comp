@@ -1123,7 +1123,7 @@ inline const time_zone* locate_zone(string_view n) {
   for (const char* k : {"UTC", "Etc/UTC", "GMT", "Etc/GMT", "UCT", "Etc/UCT", "Zulu", "Etc/Zulu", "Universal", "Etc/Universal",
                         "GMT0", "GMT+0", "GMT-0", "Etc/GMT0", "Etc/GMT+0", "Etc/GMT-0", "Greenwich", "Etc/Greenwich"})
     if (n == k) return current_zone();
-  throw runtime_error("FTLC does not support time zones other than UTC (\"" + string(n) + "\")");
+  throw runtime_error("forked-super-fast-comp does not support time zones other than UTC (\"" + string(n) + "\")");
 }
 template <class T> struct zoned_traits {};
 template <> struct zoned_traits<const time_zone*> {

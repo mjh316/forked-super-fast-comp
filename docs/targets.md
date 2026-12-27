@@ -8,6 +8,6 @@
 | Windows (x64) | experimental; built from `src/` | [x64-windows](targets/x64-windows.md) |
 | WebAssembly (WASI) | experimental; built from `src/` | [wasm](targets/wasm.md) |
 
-Each target is its own compiler binary; there is no `-target` option. "Experimental" means it passes FTLC's tests
-but has had little real use: please [report bugs](https://rysana.com/ftlc/issues). To get one:
-[build from source](build.md).
+Each target is its own compiler binary; there is no `-target` option. "Experimental" means it passes
+forked-super-fast-comp's tests but has had little real use: please
+[report bugs](https://github.com/mjh316/forked-super-fast-comp/issues). To get one: [build from source](build.md).

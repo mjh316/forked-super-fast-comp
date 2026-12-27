@@ -54,13 +54,13 @@ constexpr int fences[4] = {1, 4, 3, 2};
     String ticks = n == 1 ? String("`") : cat({"`{", digit, "}"});
     w.open('{').kv("begin", cat({prefix, "(", ticks, ")(?!`)"}));
     w.key("beginCaptures").open('{');
-    if (tagged) w.named("1", "entity.name.function.macro.ftlc.tag");
-    w.named(tagged ? "2" : "1", "punctuation.definition.string.begin.ftlc").close('}');
+    if (tagged) w.named("1", "entity.name.function.macro.forked-super-fast-comp.tag");
+    w.named(tagged ? "2" : "1", "punctuation.definition.string.begin.forked-super-fast-comp").close('}');
     w.kv("end", n == 1 ? String("(?:^[ \\t]*)?`") : cat({"(?:^[ \\t]*)?(?<!`)", ticks, "(?!`)"}));
-    w.key("endCaptures").open('{').named("0", "punctuation.definition.string.end.ftlc").close('}');
-    String holes = n == 1 ? cat({"meta.ftlc.", style, "-holes"}) : cat({"meta.ftlc.fence", digit, "-holes"});
-    if (grammar) w.kv("contentName", cat({"meta.embedded.block.ftlc.", name, " meta.ftlc.foreign ", holes}));
-    else w.kv("name", "string.quoted.other.template.ftlc").kv("contentName", holes);
+    w.key("endCaptures").open('{').named("0", "punctuation.definition.string.end.forked-super-fast-comp").close('}');
+    String holes = n == 1 ? cat({"meta.forked-super-fast-comp.", style, "-holes"}) : cat({"meta.forked-super-fast-comp.fence", digit, "-holes"});
+    if (grammar) w.kv("contentName", cat({"meta.embedded.block.forked-super-fast-comp.", name, " meta.forked-super-fast-comp.foreign ", holes}));
+    else w.kv("name", "string.quoted.other.template.forked-super-fast-comp").kv("contentName", holes);
     if (n == 1 || grammar) {
         w.key("patterns").open('[');
         if (n == 1) w.include("#escape");
@@ -78,12 +78,12 @@ inline bool emitted(const Plugin::Plugin& p) {
 
 [[gnu::noinline]] inline String literals_grammar() {
     Writer w(1);
-    w.open('{').kv("scopeName", "ftlc.literals.injection");
-    w.kv("injectionSelector", "L:source.cpp -comment -string -meta.ftlc.foreign");
+    w.open('{').kv("scopeName", "forked-super-fast-comp.literals.injection");
+    w.kv("injectionSelector", "L:source.cpp -comment -string -meta.forked-super-fast-comp.foreign");
     w.key("patterns").open('[').include("#literals").close(']');
     w.key("repository").open('{').key("literals").open('{').key("patterns").open('[');
     w.open('{').kv("match", "(\\s*)\\b(__load_lax|__load|__import_type|__import|__collect|__has_ftlc_plugin)\\b");
-    w.key("captures").open('{').named("2", "support.function.builtin.ftlc").close('}').close('}');
+    w.key("captures").open('{').named("2", "support.function.builtin.forked-super-fast-comp").close('}').close('}');
     for (const Plugin::Plugin* p : Plugin::all()) {
         if (!emitted(*p)) continue;
         String tags;
@@ -95,20 +95,20 @@ inline bool emitted(const Plugin::Plugin& p) {
     for (int n : fences) literal_rule(w, "\\b([A-Za-z_]\\w*)", true, n, "dollar", nullptr, "");
     for (int n : fences) literal_rule(w, "(?<![\\w$])", false, n, "dollar", nullptr, "");
     w.close(']').close('}');
-    w.key("escape").open('{').kv("match", "\\\\[\\\\`]").kv("name", "constant.character.escape.ftlc").close('}');
+    w.key("escape").open('{').kv("match", "\\\\[\\\\`]").kv("name", "constant.character.escape.forked-super-fast-comp").close('}');
     return w.close('}').close('}').done();
 }
 
 [[gnu::noinline]] inline String holes_grammar(StringView style, StringView opener) {
     Writer w(1);
-    w.open('{').kv("scopeName", cat({"ftlc.holes.", style, ".injection"}));
-    w.kv("injectionSelector", cat({"L:meta.ftlc.", style, "-holes"}));
+    w.open('{').kv("scopeName", cat({"forked-super-fast-comp.holes.", style, ".injection"}));
+    w.kv("injectionSelector", cat({"L:meta.forked-super-fast-comp.", style, "-holes"}));
     w.key("patterns").open('[').include("#hole").close(']');
     w.key("repository").open('{').key("hole").open('{').kv("begin", opener).kv("end", "\\}");
-    w.key("beginCaptures").open('{').named("0", "punctuation.definition.template-expression.begin.ftlc").close('}');
-    w.key("endCaptures").open('{').named("0", "punctuation.definition.template-expression.end.ftlc").close('}');
-    w.kv("name", "meta.template.expression.ftlc meta.embedded.line.ftlc.hole").kv("contentName", "source.cpp");
-    w.key("patterns").open('[').include("ftlc.literals.injection#literals").include("#braces").include("source.cpp");
+    w.key("beginCaptures").open('{').named("0", "punctuation.definition.template-expression.begin.forked-super-fast-comp").close('}');
+    w.key("endCaptures").open('{').named("0", "punctuation.definition.template-expression.end.forked-super-fast-comp").close('}');
+    w.kv("name", "meta.template.expression.forked-super-fast-comp meta.embedded.line.forked-super-fast-comp.hole").kv("contentName", "source.cpp");
+    w.key("patterns").open('[').include("forked-super-fast-comp.literals.injection#literals").include("#braces").include("source.cpp");
     w.close(']').close('}');
     w.key("braces").open('{').kv("begin", "\\{").kv("end", "\\}");
     w.key("patterns").open('[').include("#braces").include("source.cpp").close(']').close('}');
@@ -117,19 +117,19 @@ inline bool emitted(const Plugin::Plugin& p) {
 
 [[gnu::noinline]] inline String escapes_grammar() {
     Writer w(1);
-    w.open('{').kv("scopeName", "ftlc.escapes.brace.injection");
-    w.kv("injectionSelector", "L:meta.ftlc.brace-holes -meta.embedded.line.ftlc.hole");
-    w.key("patterns").open('[').open('{').kv("match", "\\{\\{|\\}\\}").kv("name", "constant.character.escape.ftlc");
+    w.open('{').kv("scopeName", "forked-super-fast-comp.escapes.brace.injection");
+    w.kv("injectionSelector", "L:meta.forked-super-fast-comp.brace-holes -meta.embedded.line.forked-super-fast-comp.hole");
+    w.key("patterns").open('[').open('{').kv("match", "\\{\\{|\\}\\}").kv("name", "constant.character.escape.forked-super-fast-comp");
     return w.close('}').close(']').close('}').done();
 }
 
 [[gnu::noinline]] inline String package_json() {
     Writer w(2);
-    w.open('{').kv("name", "ftlc-plugins-syntax").kv("displayName", "FTLC tagged literals").kv("version", "0.1.0");
-    w.kv("publisher", "ftlc");
+    w.open('{').kv("name", "forked-super-fast-comp-plugins-syntax").kv("displayName", "forked-super-fast-comp tagged literals").kv("version", "0.1.0");
+    w.kv("publisher", "forked-super-fast-comp");
     w.kv(
         "description",
-        "Highlights FTLC template strings and tagged literals (sql`...`, re`...`) "
+        "Highlights forked-super-fast-comp template strings and tagged literals (sql`...`, re`...`) "
         "in C++ using VS Code's own grammars."
     );
     w.key("engines").open('{').kv("vscode", "^1.80.0").close('}');
@@ -140,14 +140,14 @@ inline bool emitted(const Plugin::Plugin& p) {
           "holes.fence2"}) {
         String file(s);
         for (char& c : file) c = c == '.' ? '-' : c;
-        w.open('{').kv("scopeName", cat({"ftlc.", s, ".injection"}));
-        w.kv("path", cat({"./syntaxes/ftlc-", file, ".tmLanguage.json"}));
+        w.open('{').kv("scopeName", cat({"forked-super-fast-comp.", s, ".injection"}));
+        w.kv("path", cat({"./syntaxes/forked-super-fast-comp-", file, ".tmLanguage.json"}));
         w.key("injectTo").open('[').str("source.cpp").close(']');
         if (s == "literals") {
             w.key("embeddedLanguages").open('{');
             for (const Plugin::Plugin* p : Plugin::all())
-                if (emitted(*p) && p->language) w.kv(cat({"meta.embedded.block.ftlc.", p->name}), p->language);
-            w.kv("meta.embedded.line.ftlc.hole", "cpp").close('}');
+                if (emitted(*p) && p->language) w.kv(cat({"meta.embedded.block.forked-super-fast-comp.", p->name}), p->language);
+            w.kv("meta.embedded.line.forked-super-fast-comp.hole", "cpp").close('}');
         }
         w.close('}');
     }
@@ -166,24 +166,24 @@ inline void make_dir(const String& d) {
 [[noreturn]] inline void emit(String dir) {
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     if (dir.empty()) fatal("--emit-vscode=: no directory");
-    if (String old; read_regular_file(dir + "/package.json", old) && !old.contains("\"name\": \"ftlc-plugins-syntax\""))
+    if (String old; read_regular_file(dir + "/package.json", old) && !old.contains("\"name\": \"forked-super-fast-comp-plugins-syntax\""))
         fatal("--emit-vscode=: '{}/package.json' belongs to another project; name a new directory", dir);
     make_dir(dir + "/syntaxes");
     auto put = [&](const String& file, const String& bytes) {
         write_output_file(cat({dir, "/", file}).c_str(), {StringView(bytes)}, false);
     };
     put("package.json", package_json());
-    put("syntaxes/ftlc-literals.tmLanguage.json", literals_grammar());
-    put("syntaxes/ftlc-holes-dollar.tmLanguage.json", holes_grammar("dollar", "\\$\\{"));
-    put("syntaxes/ftlc-holes-brace.tmLanguage.json", holes_grammar("brace", "\\{(?!\\{)"));
+    put("syntaxes/forked-super-fast-comp-literals.tmLanguage.json", literals_grammar());
+    put("syntaxes/forked-super-fast-comp-holes-dollar.tmLanguage.json", holes_grammar("dollar", "\\$\\{"));
+    put("syntaxes/forked-super-fast-comp-holes-brace.tmLanguage.json", holes_grammar("brace", "\\{(?!\\{)"));
     for (int n = 2; n <= 4; ++n) {
         char digit[2] = {char('0' + n), 0};
         String style = cat({"fence", digit}), opener;
         for (int i = 0; i < n; ++i) opener += "\\$";
         opener += "\\{";
-        put(cat({"syntaxes/ftlc-holes-", style, ".tmLanguage.json"}), holes_grammar(style, opener));
+        put(cat({"syntaxes/forked-super-fast-comp-holes-", style, ".tmLanguage.json"}), holes_grammar(style, opener));
     }
-    put("syntaxes/ftlc-escapes-brace.tmLanguage.json", escapes_grammar());
+    put("syntaxes/forked-super-fast-comp-escapes-brace.tmLanguage.json", escapes_grammar());
     std::exit(0);
 }
 

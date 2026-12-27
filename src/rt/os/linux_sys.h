@@ -10,7 +10,7 @@
 #define __FTL_STAT_MODE_WORD 4
 #define __FTL_O_DIRECTORY 040000
 #else
-#error "FTLC runtime: no system-call table for this architecture"
+#error "forked-super-fast-comp runtime: no system-call table for this architecture"
 #endif
 #define __FTL_NR_read                   __FTL_NR_ARCH(0, 63)
 #define __FTL_NR_write                  __FTL_NR_ARCH(1, 64)

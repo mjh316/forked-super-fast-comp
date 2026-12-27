@@ -13,8 +13,8 @@ namespace Ftl::Plugin {
 
 namespace {
 
-constexpr StringView manifest_name = ".ftlc-outputs";
-constexpr StringView manifest_header = "ftlc-outputs 1";
+constexpr StringView manifest_name = ".forked-super-fast-comp-outputs";
+constexpr StringView manifest_header = "forked-super-fast-comp-outputs 1";
 
 const char* bad_output_path(StringView p) {
     if (p.empty()) return "an empty path";
@@ -191,7 +191,7 @@ void write_outputs(const String& dir, const Vec<Emitted>& files, bool trace, Vec
         if (!read_file(path, bytes)) continue;
         if (hex_hash(bytes) != e.hash) {
             report(DiagSeverity::Warning, "'" + path
-                                              + "' was edited after FTLC wrote it, so it is kept, though no plugin writes "
+                                              + "' was edited after forked-super-fast-comp wrote it, so it is kept, though no plugin writes "
                                                 "it now");
             continue;
         }

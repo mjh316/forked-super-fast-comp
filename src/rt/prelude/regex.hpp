@@ -128,7 +128,7 @@ template <class C, class Tr = regex_traits<C>> class basic_regex {
                             grep = regex_constants::grep, egrep = regex_constants::egrep,
                             multiline = regex_constants::multiline;
   void __compile() {
-    if (__flags & (basic | extended | awk | grep | egrep)) throw regex_error(11, "FTLC does not support the std::regex POSIX grammars (basic, extended, awk, grep, egrep)");
+    if (__flags & (basic | extended | awk | grep | egrep)) throw regex_error(11, "forked-super-fast-comp does not support the std::regex POSIX grammars (basic, extended, awk, grep, egrep)");
     void* p = nullptr;
     int e = __ftl_rx_compile(__pat.c_str(), (long)__pat.size(), ((__flags & 1) ? 1 : 0) | ((__flags & multiline) ? 2 : 0), &p, &__groups);
     if (e) throw regex_error(e - 1, regex_error::__ftl_rx_parse_msg(e - 1));

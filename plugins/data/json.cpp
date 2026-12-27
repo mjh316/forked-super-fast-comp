@@ -284,4 +284,4 @@ void parse(const FileIn& in, Doc& d) {
 
 }
 
-FTLC_PLUGIN({.name = "json", .loaders = {".json"}, .load = Ftl::Plugins::Json::parse});
+FORKED_SUPER_FAST_COMP_PLUGIN({.name = "json", .loaders = {".json"}, .load = Ftl::Plugins::Json::parse});

@@ -338,7 +338,7 @@ void infer(const FileIn& in, Doc& d, InferOut& io) {
 
 }
 
-FTLC_PLUGIN(
+FORKED_SUPER_FAST_COMP_PLUGIN(
     {.name = "csv",
      .loaders = {".csv"},
      .load = Ftl::Plugins::Csv::parse,

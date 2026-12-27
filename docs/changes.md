@@ -14,4 +14,4 @@ The first release.
   C++23.
 - x86-64 Linux; arm64 Linux, macOS, Windows and WebAssembly (WASI) are experimental and built from source.
 
-News and later releases: https://rysana.com/ftlc/news
+News and later releases: https://github.com/mjh316/forked-super-fast-comp/releases

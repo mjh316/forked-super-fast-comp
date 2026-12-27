@@ -175,7 +175,7 @@ WpArgs expand_wp_options(int argc, char** argv) {
             bool with_arg = contains(joinable, q) || q == "-MF" || q == "-MT" || q == "-MQ" || q == "-MD"
                          || q == "-MMD";
             if (!joined && !with_arg && q != "-MP" && q != "-P" && q != "-nostdinc" && q != "-nostdinc++")
-                option_error("'-Wp,%s': not an option FTLC knows (FTLC accepts in -Wp, the preprocessor options it "
+                option_error("'-Wp,%s': not an option forked-super-fast-comp knows (forked-super-fast-comp accepts in -Wp, the preprocessor options it "
                            "implements: -D -U -I -iquote -isystem -idirafter -MD -MMD -MF -MT -MQ -MP -P -nostdinc "
                            "-nostdinc++)",
                            q.c_str());
@@ -286,12 +286,12 @@ static void wasm_link_options(Options& o, const String& a, Vec<String>& warnings
         } else if (w[k] == "-z" && k + 1 < w.size() && w[k + 1].starts_with("stack-size=")) {
             char* end = nullptr;
             if (std::strtoull(w[++k].c_str() + 11, &end, 10) > 8u << 20 || *end || end == w[k].c_str() + 11)
-                Ftl::fatal("'%s': the stack of FTLC's WebAssembly modules is a fixed 8 MiB",
+                Ftl::fatal("'%s': the stack of forked-super-fast-comp's WebAssembly modules is a fixed 8 MiB",
                            a.c_str());
         } else if (!w[k].starts_with("-l") && !w[k].starts_with("-L")) {
             String word = w[k];
             if (word == "-z" && k + 1 < w.size()) word += " " + w[++k];
-            warnings.push_back("'" + word + "' in " + a + " is ignored: FTLC's WebAssembly linker acts on -l, -L, "
+            warnings.push_back("'" + word + "' in " + a + " is ignored: forked-super-fast-comp's WebAssembly linker acts on -l, -L, "
                                "--export=NAME, --max-memory=N and -z stack-size=N");
         }
 }
@@ -307,9 +307,9 @@ static bool wasm_feature_option(StringView a) {
     if (!is_used && f != "memory64" && !contains(unused, f)) return false;
     if (!is_used && off) return true;
     if (!is_used)
-        Ftl::fatal("'%.*s': FTLC's WebAssembly modules do not use %.*s", int(a.size()), a.data(), int(f.size()), f.data());
+        Ftl::fatal("'%.*s': forked-super-fast-comp's WebAssembly modules do not use %.*s", int(a.size()), a.data(), int(f.size()), f.data());
     if (off)
-        Ftl::fatal("'%.*s': FTLC's WebAssembly modules may use %.*s: it cannot be turned off", int(a.size()), a.data(),
+        Ftl::fatal("'%.*s': forked-super-fast-comp's WebAssembly modules may use %.*s: it cannot be turned off", int(a.size()), a.data(),
                    int(f.size()), f.data());
     return true;
 }
@@ -328,10 +328,10 @@ static u64 target_attr_isa_x64(StringView spec) {
     return s.bits();
 }
 
-#if __has_include("ftlc_version.h")
-#include "ftlc_version.h"
+#if __has_include("forked_super_fast_comp_version.h")
+#include "forked_super_fast_comp_version.h"
 #else
-#define FTLC_VERSION_FULL ""
+#define FORKED_SUPER_FAST_COMP_VERSION_FULL ""
 #endif
 
 String target_triple() {
@@ -342,8 +342,8 @@ String target_triple() {
 }
 
 void print_version(FILE* to) {
-    const char* stamp = std::getenv("FTLC_BUILD_STAMP") && *FTLC_VERSION_FULL ? FTLC_VERSION_FULL : nullptr;
-    std::fprintf(to, "ftlc %s (%s%s)%s%s\n", ftlc_public_version, Ftl::target_name().c_str(),
+    const char* stamp = std::getenv("FORKED_SUPER_FAST_COMP_BUILD_STAMP") && *FORKED_SUPER_FAST_COMP_VERSION_FULL ? FORKED_SUPER_FAST_COMP_VERSION_FULL : nullptr;
+    std::fprintf(to, "forked-super-fast-comp %s (%s%s)%s%s\n", forked_super_fast_comp_public_version, Ftl::target_name().c_str(),
                  !(Ftl::target_is_x64 && Ftl::target_os_linux) ? ", experimental" : "", stamp ? ", build " : "",
                  stamp ? stamp : "");
 }
@@ -380,7 +380,7 @@ constexpr bool cross_compiler = !(Ftl::arch_info.arch == Ftl::Arch::A64 && Ftl::
 #else
 constexpr bool cross_compiler = true;
 #endif
-String program_name() { return cross_compiler ? "ftlc-" + Ftl::target_name() : String("ftlc"); }
+String program_name() { return cross_compiler ? "forked-super-fast-comp-" + Ftl::target_name() : String("forked-super-fast-comp"); }
 
 constexpr Pair<const char*, const char*> help_topics[] = {
     {"output",
@@ -394,13 +394,13 @@ constexpr Pair<const char*, const char*> help_topics[] = {
      "-fsyntax-only\tcheck the program, write nothing\n"
      "-MD, -MMD\talso write make dependencies (.d), as gcc does\n"
      "-MF -MT -MQ -MP\tthe dependency file's name, targets, phony rules\n"
-     "-l<name>, -L<dir>\tlink lib<name>.a, made by ftlc, from <dir>; -lm,\n"
+     "-l<name>, -L<dir>\tlink lib<name>.a, made by forked-super-fast-comp, from <dir>; -lm,\n"
      "\t-lpthread, -lstdc++ need nothing\n"
      "-Wl,<options>\tlinker options: only -l and -L have an effect\n"
-     "-static, -s\thave no effect: FTLC's programs are static\n"
+     "-static, -s\thave no effect: forked-super-fast-comp's programs are static\n"
      "--cache\treuse the results of unchanged compiles\n"
-     "\t(FTLC_CACHE=1: always)\n"
-     "--cache=off\tdo not use the cache (wins over FTLC_CACHE=1)\n"
+     "\t(FORKED_SUPER_FAST_COMP_CACHE=1: always)\n"
+     "--cache=off\tdo not use the cache (wins over FORKED_SUPER_FAST_COMP_CACHE=1)\n"
      "--cache=stats\tshow where the cache is and how large\n"
      "--cache=clear\tempty the cache\n"
      "--version, -V\tprint the version\n"},
@@ -480,7 +480,7 @@ constexpr Pair<const char*, const char*> help_topics[] = {
      "\tvectorizing) to <file> as JSON\n"},
     {"target", nullptr},
     {"plugins",
-     "--plugins\tlist the plugins built into this ftlc\n"
+     "--plugins\tlist the plugins built into this forked-super-fast-comp\n"
      "--plugin-trace\tprint what each plugin generates\n"
      "--plugin-out=<dir>\twhere plugins write their files\n"
      "\t(default: <output>.out)\n"
@@ -489,18 +489,18 @@ constexpr Pair<const char*, const char*> help_topics[] = {
      "--emit-vscode=<dir>\twrite VS Code grammars for the plugins' syntax\n"},
     {"env",
      "NO_COLOR, FORCE_COLOR\tcolors off, or on through a pipe\n"
-     "FTLC_CACHE=1\tuse the cache for every compile\n"
-     "FTLC_CACHE_DIR\tthe cache's directory (default: ~/.cache/ftlc,\n"
+     "FORKED_SUPER_FAST_COMP_CACHE=1\tuse the cache for every compile\n"
+     "FORKED_SUPER_FAST_COMP_CACHE_DIR\tthe cache's directory (default: ~/.cache/forked-super-fast-comp,\n"
      "\tor under $XDG_CACHE_HOME)\n"
-     "FTLC_CACHE_SIZE\tthe cache's largest size (default: 2G)\n"
-     "FTLC_JOBS\tthe default thread count (as -j)\n"
-     "FTLC_RUN_CACHE_MAX\thow many programs 'ftlc run' keeps (default: 256)\n"
-     "FTLC_DIFF_TIMEOUT\tseconds each --diff-opt run may take\n"
+     "FORKED_SUPER_FAST_COMP_CACHE_SIZE\tthe cache's largest size (default: 2G)\n"
+     "FORKED_SUPER_FAST_COMP_JOBS\tthe default thread count (as -j)\n"
+     "FORKED_SUPER_FAST_COMP_RUN_CACHE_MAX\thow many programs 'forked-super-fast-comp run' keeps (default: 256)\n"
+     "FORKED_SUPER_FAST_COMP_DIFF_TIMEOUT\tseconds each --diff-opt run may take\n"
      "SOURCE_DATE_EPOCH\tsets __DATE__ and __TIME__\n"
      "TMPDIR\twhere temporary files go\n"
-     "@Read by the programs FTLC builds\n"
-     "FTLC_THREADS\tthe most threads the parallel algorithms use\n"
-     "FTLC_PROFILE\twhere -fprofile-generate's profile goes\n"},
+     "@Read by the programs forked-super-fast-comp builds\n"
+     "FORKED_SUPER_FAST_COMP_THREADS\tthe most threads the parallel algorithms use\n"
+     "FORKED_SUPER_FAST_COMP_PROFILE\twhere -fprofile-generate's profile goes\n"},
 };
 
 String target_topic() {
@@ -526,11 +526,11 @@ String target_topic() {
          "-fhardened\tgcc's hardening: -fstack-protector-strong and\n"
          "\tthe library's checks\n"
          "@Targets\n"
-         "x86-64 Linux\tftlc (stable)\n"
-         "arm64 Linux\tftlc-a64-linux (experimental)\n"
-         "arm64 macOS\tftlc-a64-macos (experimental)\n"
-         "x86-64 Windows\tftlc-x64-windows (experimental)\n"
-         "WebAssembly\tftlc-wasm64-wasi, ftlc-wasm32-wasi (experimental)\n";
+         "x86-64 Linux\tforked-super-fast-comp (stable)\n"
+         "arm64 Linux\tforked-super-fast-comp-a64-linux (experimental)\n"
+         "arm64 macOS\tforked-super-fast-comp-a64-macos (experimental)\n"
+         "x86-64 Windows\tforked-super-fast-comp-x64-windows (experimental)\n"
+         "WebAssembly\tforked-super-fast-comp-wasm64-wasi, forked-super-fast-comp-wasm32-wasi (experimental)\n";
     return t;
 }
 
@@ -571,6 +571,9 @@ String help_lines(StringView text, bool c) {
     const char* D = c ? "\x1b[2m" : "";
     const char* H = c ? "\x1b[1;36m" : "";
     const char* R = c ? "\x1b[0m" : "";
+    usize column = 22;
+    for (StringView l : Ftl::split(text, '\n'))
+        if (l.starts_with("FORKED_SUPER_FAST_COMP_")) column = max(column, min(l.find('\t'), l.size()) + 2);
     String out;
     for (usize at = 0, e; at < text.size(); at = e + 1) {
         e = min(text.find('\n', at), text.size());
@@ -581,7 +584,7 @@ String help_lines(StringView text, bool c) {
         }
         if (usize tab = line.find('\t'); tab != StringView::npos) flag = line.substr(0, tab), desc = line.substr(tab + 1);
         if (desc.empty()) out += "  " + String(flag) + "\n";
-        else out += "  " + String(flag) + String(flag.size() < 22 ? 22 - flag.size() : 1, ' ') + D + String(desc) + R + "\n";
+        else out += "  " + String(flag) + String(flag.size() < column ? column - flag.size() : 1, ' ') + D + String(desc) + R + "\n";
     }
     return out;
 }
@@ -633,10 +636,10 @@ String help_lines(StringView text, bool c) {
                        : Ftl::target_os_unix                      ? "a C and C++ compiler for arm64 Linux (experimental)"
                                                                   : "a C and C++ compiler for WebAssembly (experimental)";
     const char* exe = Ftl::target_os_windows ? "a.exe" : "a.out";
-    out += String(B) + "FTLC is " + what + R + " " + D + "(" + ftlc_public_version + ")" + R + "\n\n";
+    out += String(B) + "forked-super-fast-comp is " + what + R + " " + D + "(" + forked_super_fast_comp_public_version + ")" + R + "\n\n";
     auto use = [&](const char* first, const char* args, const char* desc) {
         String a = name + " " + args;
-        out += String(H) + first + R + a + String(a.size() < 30 ? 30 - a.size() : 2, ' ') + D + desc + R + "\n";
+        out += String(H) + first + R + a + String(a.size() < name.size() + 26 ? name.size() + 26 - a.size() : 2, ' ') + D + desc + R + "\n";
     };
     use("Usage:  ", "[options] <files>...", Ftl::target_os_windows ? "compile and link a program (a.exe)"
                                                                      : "compile and link a program (a.out)");
@@ -667,8 +670,8 @@ String help_lines(StringView text, bool c) {
     out += String("\n") + H + "Topics" + R + " (" + name + " help <topic>):\n  ";
     for (auto [n, text] : help_topics) out += String(D) + n + R + "  ";
     out += String(D) + "all" + R + "\n\n";
-    out += String("Learn more:     ") + H + "https://rysana.com/ftlc" + R + "\n";
-    out += String("Stay updated:   ") + H + "https://rysana.com/ftlc/news" + R + "\n";
+    out += String("Learn more:     ") + H + "https://github.com/mjh316/forked-super-fast-comp" + R + "\n";
+    out += String("Stay updated:   ") + H + "https://github.com/mjh316/forked-super-fast-comp/releases" + R + "\n";
     if constexpr (Ftl::host_is_experimental) out = Ftl::experimental_host(c) + out;
     std::fwrite(out.data(), 1, out.size(), stdout);
     std::exit(0);
@@ -679,7 +682,7 @@ String help_lines(StringView text, bool c) {
     const char* B = c ? "\x1b[1m" : "";
     const char* R = c ? "\x1b[0m" : "";
     std::fprintf(
-        stderr, "%sftlc:%s %serror:%s %s%s%s\n", B, R, c ? "\x1b[1;31m" : "", R, problem, arg ? " " : "",
+        stderr, "%sforked-super-fast-comp:%s %serror:%s %s%s%s\n", B, R, c ? "\x1b[1;31m" : "", R, problem, arg ? " " : "",
         arg ? arg : ""
     );
     if (!usage_line) std::exit(2);
@@ -748,14 +751,14 @@ void sanitize_option(StringView a) {
         auto named = std::ranges::find(named_checks, c, &Pair<StringView, u32>::first);
         if (named != std::end(named_checks)) bits |= named->second;
         else if (c == "vptr" && !off && name == "sanitize")
-            option_error("FTLC does not support '-fsanitize=vptr' (it has -fsanitize=undefined)");
+            option_error("forked-super-fast-comp does not support '-fsanitize=vptr' (it has -fsanitize=undefined)");
         else if (c == "object-size" || c == "vptr" || c == "float-divide-by-zero" || c.empty() || off
                  || name == "sanitize-recover") {
         } else {
             String s = "-f" + String(name) + "=" + String(c);
             if (c == "address" || c == "thread" || c == "leak" || c == "hwaddress")
-                option_error("FTLC does not support '%s' (it has -fsanitize=undefined)", s.c_str());
-            option_error("'%s' is not supported by FTLC yet (FTLC has the -fsanitize=undefined checks)", s.c_str());
+                option_error("forked-super-fast-comp does not support '%s' (it has -fsanitize=undefined)", s.c_str());
+            option_error("'%s' is not supported by forked-super-fast-comp yet (forked-super-fast-comp has the -fsanitize=undefined checks)", s.c_str());
         }
     }
     if (name == "sanitize") {
@@ -927,7 +930,7 @@ Options parse_args(int argc, char** argv) {
             continue;
         else if (Ftl::target_os_macos && a == "-arch" && i + 1 < argc) {
             if (StringView(argv[++i]) != "arm64")
-                option_error("'-arch %s': this ftlc builds arm64 programs only", argv[i]);
+                option_error("'-arch %s': this forked-super-fast-comp builds arm64 programs only", argv[i]);
         } else if (Ftl::target_os_macos && a == "-isysroot" && i + 1 < argc) ++i;
         else if (Ftl::target_os_macos && a.starts_with("-mmacosx-version-min=")) continue;
         else if (!Ftl::target_is_x64 && a.starts_with("-mbranch-protection=")) {
@@ -963,9 +966,9 @@ Options parse_args(int argc, char** argv) {
             if (!Ftl::target_os_unix) {
                 if (a[2] == 'l') wasm_link_options(o, a, link_warnings);
             } else if (a.contains(",--export=")) {
-                option_error("'%s' is a WebAssembly option: this ftlc does not write WebAssembly", a.c_str());
+                option_error("'%s' is a WebAssembly option: this forked-super-fast-comp does not write WebAssembly", a.c_str());
             } else if (a.contains(",stack-size=")) {
-                option_error("FTLC does not support '%s': the main thread's stack size comes from the "
+                option_error("forked-super-fast-comp does not support '%s': the main thread's stack size comes from the "
                              "system (ulimit -s)", a.c_str());
             }
         }
@@ -1001,13 +1004,13 @@ Options parse_args(int argc, char** argv) {
             Ftl::sanitize.checks |= Ftl::SanSignedOverflow;
             Ftl::sanitize.abort |= Ftl::SanSignedOverflow;
         } else if (a == "-fshort-enums" || a == "-fpack-struct" || a.starts_with("-fpack-struct="))
-            option_error("FTLC does not support '%s'", a.c_str());
+            option_error("forked-super-fast-comp does not support '%s'", a.c_str());
         else if (a.starts_with("-fexec-charset=") || a.starts_with("-finput-charset=")) {
             if (!is_utf8_charset(StringView(a).substr(a.find('=') + 1)))
-                option_error("FTLC does not support '%s'", a.c_str());
+                option_error("forked-super-fast-comp does not support '%s'", a.c_str());
         } else if (a == "-mexec-model=reactor" || a == "-mexec-model=command") {
             if (Ftl::target_os_unix)
-                option_error("'%s' is a WebAssembly option: this ftlc does not write WebAssembly", a.c_str());
+                option_error("'%s' is a WebAssembly option: this forked-super-fast-comp does not write WebAssembly", a.c_str());
             o.reactor = a.ends_with("reactor");
         } else if (Ftl::target_os_windows && (a == "-mwindows" || a == "-mconsole"))
             Ftl::Backend::windows_gui = a == "-mwindows";
@@ -1041,9 +1044,9 @@ Options parse_args(int argc, char** argv) {
             const AcceptedOption* e = accepted_f_option(a);
             if (a == "-fopenmp-simd" || a == "-fno-openmp-simd") continue;
             if (a == "-fopenmp" || a == "-fopenacc" || a.starts_with("-fopenmp-"))
-                option_error("'%s': FTLC does not support OpenMP or OpenACC", a.c_str());
+                option_error("'%s': forked-super-fast-comp does not support OpenMP or OpenACC", a.c_str());
             if (!e)
-                option_error("'%s': not an option FTLC knows (FTLC accepts the -f options it implements and those that "
+                option_error("'%s': not an option forked-super-fast-comp knows (forked-super-fast-comp accepts the -f options it implements and those that "
                              "change nothing in its output)", a.c_str());
             if (e->warn && !contains(ignored_hardening, a)) ignored_hardening.push_back(a);
         }
@@ -1055,7 +1058,7 @@ Options parse_args(int argc, char** argv) {
                  || a == "-mno-omit-leaf-frame-pointer")
             continue;
         else if (a == "-pie" || a == "-static-pie")
-            note_no_effect(a + " has no effect: FTLC's executables load at a fixed address");
+            note_no_effect(a + " has no effect: forked-super-fast-comp's executables load at a fixed address");
         else if (a.starts_with("-g") || a == "-pipe" || a.starts_with("-pedantic") || a == "-m64" || a == "-rdynamic"
                  || a == "-no-pie" || a.starts_with("-static"))
             continue;
@@ -1082,9 +1085,9 @@ Options parse_args(int argc, char** argv) {
                 if (!ident) option_error("'%s': macro names must be identifiers", a.c_str());
             }
             if (StringView name = StringView(d).substr(0, d.find('=')); a[1] == 'D' && name == "_FORTIFY_SOURCE" && d != "_FORTIFY_SOURCE=0")
-                note_no_effect("-D" + d + " has no effect: FTLC's C library has no fortified functions");
+                note_no_effect("-D" + d + " has no effect: forked-super-fast-comp's C library has no fortified functions");
             else if (a[1] == 'D' && name == "_GLIBCXX_ASSERTIONS")
-                note_no_effect("-D" + d + " has no effect: FTLC's C++ library has no assertion mode");
+                note_no_effect("-D" + d + " has no effect: forked-super-fast-comp's C++ library has no assertion mode");
             if (a[1] == 'U') {
                 o.predefs += "#undef " + d + "\n";
                 continue;
@@ -1188,15 +1191,15 @@ Options parse_args(int argc, char** argv) {
         else if (a == "--param" && i + 1 < argc) ++i;
         else if (a.starts_with("--param=")) continue;
         else if (a == "-shared")
-            option_error("'%s': FTLC does not support shared libraries (it writes static executables)",
+            option_error("'%s': forked-super-fast-comp does not support shared libraries (it writes static executables)",
                          a.c_str());
         else if (a == "-pg" || a == "--coverage")
-            option_error("'%s': FTLC does not support profiling or coverage",
+            option_error("'%s': forked-super-fast-comp does not support profiling or coverage",
                        a.c_str());
         else if (a == "-m32" || a == "-mx32" || a == "-m16")
-            option_error("'%s': this ftlc writes %d-bit programs only", a.c_str(), Ftl::arch_info.ptr_size * 8);
+            option_error("'%s': this forked-super-fast-comp writes %d-bit programs only", a.c_str(), Ftl::arch_info.ptr_size * 8);
         else if (a == "-nostdlib" || a == "-nodefaultlibs" || a == "-nostartfiles")
-            option_error("'%s': FTLC does not support it: every program gets FTLC's own C and C++ runtime",
+            option_error("'%s': forked-super-fast-comp does not support it: every program gets forked-super-fast-comp's own C and C++ runtime",
                        a.c_str());
         else if (a[0] == '-' && a.size() > 1) {
             static constexpr StringView known[] = {"--help", "--version", "--fix", "--fix-dry-run", "--time",
@@ -1224,10 +1227,10 @@ Options parse_args(int argc, char** argv) {
             Ftl::diag_driver_message(false, h + " is ignored: "
                                                 + (!Ftl::target_has_stack_protector && h.starts_with("-fstack-protector")
                                                        ? "stack canaries are not implemented for " + Ftl::target_name()
-                                                       : String("FTLC does not implement this hardening")));
+                                                       : String("forked-super-fast-comp does not implement this hardening")));
         for (const String& w : no_effect) Ftl::diag_driver_message(false, w);
     }
-    if (verbose && !getenv("FTLC_LINK_AGAIN")) {
+    if (verbose && !getenv("FORKED_SUPER_FAST_COMP_LINK_AGAIN")) {
         print_version(o.inputs.empty() ? stdout : stderr);
         if (o.inputs.empty()) std::exit(0);
     }
@@ -1238,10 +1241,10 @@ Options parse_args(int argc, char** argv) {
         StringView base = slash == StringView::npos ? in : in.substr(slash + 1);
         bool by_ext = o.input_langs[k] == Options::Lang::ByExtension;
         if (!Ftl::target_is_x64 && (o.input_langs[k] >= Options::Lang::Asm || (by_ext && asm_extension(base))))
-            Ftl::fatal("'%s': assembly source files are supported on x86-64 only (this ftlc targets %s)", o.inputs[k],
+            Ftl::fatal("'%s': assembly source files are supported on x86-64 only (this forked-super-fast-comp targets %s)", o.inputs[k],
                        Ftl::target_name().c_str());
         if (by_ext && (base.ends_with(".so") || base.contains(".so.") || base.ends_with(".dylib")))
-            Ftl::fatal("'%s': FTLC does not support shared libraries", o.inputs[k]);
+            Ftl::fatal("'%s': forked-super-fast-comp does not support shared libraries", o.inputs[k]);
     }
     for (const String* out : {&o.output, &o.dep_file, &o.facts})
         if (struct stat os{}; (out != &o.output || o.output_set) && *out != "-" && !out->empty()
@@ -1304,8 +1307,8 @@ Options parse_args(int argc, char** argv) {
             compiled |= source && l != Options::Lang::Asm
                         && (l != Options::Lang::ByExtension || !StringView(o.inputs[k]).ends_with(".s"));
         }
-        if (const char* req = getenv("FTLC_REQUIRE_LEVEL"); compiled && req && *req)
-            usage("no -O flag (FTLC_REQUIRE_LEVEL is set): add -O0 or -O3", nullptr);
+        if (const char* req = getenv("FORKED_SUPER_FAST_COMP_REQUIRE_LEVEL"); compiled && req && *req)
+            usage("no -O flag (FORKED_SUPER_FAST_COMP_REQUIRE_LEVEL is set): add -O0 or -O3", nullptr);
         if (sources) o.opt_level = 3, o.level_default = true;
     }
     if (Ftl::target_has_stack_protector && (o.link.ssp || o.link.ssp_strong || o.link.ssp_all))
@@ -1932,9 +1935,9 @@ Vec<String> asm_reads;
 String asm_preprocess(const Options& opt, const char* path, StringView text, bool markers) {
 #if defined(__wasi__)
     static_cast<void>(opt), static_cast<void>(text), static_cast<void>(markers);
-    Ftl::fatal("'%s': .S files are not available in the WebAssembly ftlc", path);
+    Ftl::fatal("'%s': .S files are not available in the WebAssembly forked-super-fast-comp", path);
 #else
-    String tmp = Ftl::temp_root() + "/ftlc-asm-XXXXXX";
+    String tmp = Ftl::temp_root() + "/forked-super-fast-comp-asm-XXXXXX";
     int fd = mkstemp(tmp.data());
     if (fd < 0) Ftl::fatal("'%s': cannot create a temporary file: %s", path, std::strerror(errno));
     close(fd);
@@ -2179,12 +2182,12 @@ void read_objects(const char* path, Vec<Unit>& units, bool runtime = false) {
         }
         if (!deserialize_unit(Ftl::Backend::object_unit_section(o), u))
             Ftl::fatal(
-                "'%s' is not an object file produced by ftlc -c for %s (FTLC does not link prebuilt objects or libraries: "
+                "'%s' is not an object file produced by forked-super-fast-comp -c for %s (forked-super-fast-comp does not link prebuilt objects or libraries: "
                 "compile their sources with it)", what.c_str(), Ftl::target_name().c_str()
             );
         if (u.target != Ftl::target_name())
             Ftl::fatal(
-                "'%s' was compiled for %s: this ftlc links %s objects only", what.c_str(), u.target.c_str(),
+                "'%s' was compiled for %s: this forked-super-fast-comp links %s objects only", what.c_str(), u.target.c_str(),
                 Ftl::target_name().c_str()
             );
         static UnorderedMap<String, u64> hashes;
@@ -2223,7 +2226,7 @@ void read_objects(const char* path, Vec<Unit>& units, bool runtime = false) {
         at += 60 + size + (size & 1);
     }
     if (units.size() > first && !foreign.empty())
-        Ftl::fatal("'%s' is not an object file produced by ftlc -c for %s (FTLC does not link prebuilt objects or "
+        Ftl::fatal("'%s' is not an object file produced by forked-super-fast-comp -c for %s (forked-super-fast-comp does not link prebuilt objects or "
                    "libraries: compile their sources with it)", foreign.c_str(), Ftl::target_name().c_str());
 }
 
@@ -2505,7 +2508,7 @@ struct ProviderPass {
             for (const Ftl::Plugin::Plugin* p : Ftl::Plugin::all())
                 for (const char* e : p->providers)
                     if (e) list += String(list.empty() ? "" : ", ") + e;
-            if (list.empty()) list = "none: this ftlc is built without plugins; ftlc-plugins has them";
+            if (list.empty()) list = "none: this forked-super-fast-comp is built without plugins; forked-super-fast-comp-plugins has them";
             error(at, "no plugin provides declarations for '" + found + "' (providers: " + list + ")");
             return "";
         }
@@ -2771,7 +2774,7 @@ void link_again(const Ftl::Program& prog, const Vec<Ftl::IR::UndefinedUse>& unde
 #if defined(__wasi__)
     errno = ENOSYS;
 #else
-    setenv("FTLC_LINK_AGAIN", "1", 1);
+    setenv("FORKED_SUPER_FAST_COMP_LINK_AGAIN", "1", 1);
     execv("/proc/self/exe", argv.data());
     execvp(main_argv[0], argv.data());
 #endif
@@ -2837,11 +2840,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         for (const Unit& u : *units) {
             auto name = [](const Unit& v) { return (v.shown.empty() ? v.path : v.shown).c_str(); };
             if (u.link.unsigned_char != (*units)[0].link.unsigned_char)
-                Ftl::fatal("'%s' was compiled with -funsigned-char, '%s' without: FTLC links all units with one "
+                Ftl::fatal("'%s' was compiled with -funsigned-char, '%s' without: forked-super-fast-comp links all units with one "
                            "char signedness", name(u.link.unsigned_char ? u : (*units)[0]),
                            name(u.link.unsigned_char ? (*units)[0] : u));
             if (!u.cxx && u.gnu89_inline != first_c->gnu89_inline)
-                Ftl::fatal("'%s' and '%s' disagree on -fgnu89-inline: FTLC links all C units with one inline rule",
+                Ftl::fatal("'%s' and '%s' disagree on -fgnu89-inline: forked-super-fast-comp links all C units with one inline rule",
                            name(u), name(*first_c));
             unit_langs.push_back(u.cxx), unit_common.push_back(u.link.common), unit_contracts.push_back(u.contracts);
             cxx |= u.cxx;
@@ -2951,7 +2954,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     PreludeSelection sel = prelude_selection(src, spliced_known ? &spliced : nullptr, cxx || mixed);
     sel.all |= every_header;
     auto [img, img_size] = library_image();
-    const char* lib_from = Ftl::debug_env().libimage ? "image (FTLC_LIBIMAGE)" : "image (embedded)";
+    const char* lib_from = Ftl::debug_env().libimage ? "image (FORKED_SUPER_FAST_COMP_LIBIMAGE)" : "image (embedded)";
     LibraryLoad load;
     bool from_image = load_library_image(img, img_size, cxx, opt.strict_std, sel.headers, sel.all, lx, load,
                                          !Ftl::debug_env().libimage);
@@ -2959,13 +2962,13 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         lib_from = "source (no usable image)";
         if (img && !Ftl::debug_env().libimage && !library_image_current(img, img_size) && !Ftl::diag_no_warnings())
             Ftl::diag_driver_message(false, "the embedded library image is stale or corrupt (another library source or "
-                                            "layout); the library is lexed from source: rebuild ftlc");
+                                            "layout); the library is lexed from source: rebuild forked-super-fast-comp");
         init_keywords();
         lex_options.cxx = cxx;
-        set_diag_file("<ftlc runtime>");
+        set_diag_file("<forked-super-fast-comp runtime>");
         lex(StringView(runtime_source), lx, true);
         lx.runtime_end = lx.tokens.size() - 1;
-        set_diag_file("<ftlc prelude>");
+        set_diag_file("<forked-super-fast-comp prelude>");
         lex_prelude(sel, cxx, lx);
     }
     lex_options.cxx = cxx;
@@ -3204,11 +3207,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     if (opt.pgo != Options::Pgo::None) {
         String path = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
         if (String cwd = current_dir(); !path.starts_with("/") && !cwd.empty()) path = cwd + "/" + path;
-#include "ftlc_src_digest.h"
-#ifdef FTLC_PLUGINS
-        String id = FTLC_SRC_DIGEST "+plugins";
+#include "forked_super_fast_comp_src_digest.h"
+#ifdef FORKED_SUPER_FAST_COMP_PLUGINS
+        String id = FORKED_SUPER_FAST_COMP_SRC_DIGEST "+plugins";
 #else
-        String id = FTLC_SRC_DIGEST;
+        String id = FORKED_SUPER_FAST_COMP_SRC_DIGEST;
 #endif
         if (opt.pgo == Options::Pgo::Generate) IR::instrument_profile(mod, path, id);
         else IR::attach_profile(mod, path, id);
@@ -3254,7 +3257,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     if (facts) IR::Facts::on = true, IR::Facts::begin(mod);
     IR::optimize(mod, opt.opt_level, opt.emit_ir ? nullptr : &exe);
     if (exe.memo_on && memo.verify)
-        std::fprintf(stderr, "ftlc: runtime memo: %zu functions verified\n", memo.hits.load());
+        std::fprintf(stderr, "forked-super-fast-comp: runtime memo: %zu functions verified\n", memo.hits.load());
     if (facts) IR::Facts::write(opt.facts, mod, opt.opt_level);
     if (inline_notes) report_inline_notes(prog, IR::take_inline_notes());
     for (const IR::Function* f : mod.funcs)
@@ -3282,8 +3285,8 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             fatal(
                 "-S: no listing for target {} yet ({})", Ftl::target_name(),
                 Ftl::target_os_unix ? "objdump -d shows an executable's code; -g adds a symbol table"
-                                    : "wasm2wat prints the module ftlc writes");
-        String tmpl_s = Ftl::temp_root() + "/ftlc-S-exe-XXXXXX";
+                                    : "wasm2wat prints the module forked-super-fast-comp writes");
+        String tmpl_s = Ftl::temp_root() + "/forked-super-fast-comp-S-exe-XXXXXX";
         char* tmpl = tmpl_s.data();
         int fd = mkstemp(tmpl);
         if (fd < 0) fatal("-S: cannot create a temporary file: {}", std::strerror(errno));
@@ -3296,7 +3299,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                 append_shown_name(n, f->name);
                 names.insert(n);
             }
-        String header = "# " + String(opt.input) + ": FTLC " + String(ftlc_public_version) + (opt.opt_level == 2 ? " -Os" : opt.opt_level ? " -O3" : " -O0")
+        String header = "# " + String(opt.input) + ": forked-super-fast-comp " + String(forked_super_fast_comp_public_version) + (opt.opt_level == 2 ? " -Os" : opt.opt_level ? " -O3" : " -O0")
             + ", the machine code of the program's functions (decoded by objdump; not meant to be re-assembled)\n";
         String error, listing = AsmListing().make(tmpl, names, header, error);
         unlink(tmpl);
@@ -3379,7 +3382,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             {"write object", us(t4, t5), l4, l5}
         };
         std::fprintf(
-            stderr, "%sftlc --time%s  %s%s, -O%s, library from %s%s\n", B, R, D, opt.input, opt.opt_level == 2 ? "s" : opt.opt_level ? "3" : "0", lib_from, R
+            stderr, "%sforked-super-fast-comp --time%s  %s%s, -O%s, library from %s%s\n", B, R, D, opt.input, opt.opt_level == 2 ? "s" : opt.opt_level ? "3" : "0", lib_from, R
         );
         for (const Phase& p : phases) {
             f64 frac = total > 0 ? p.t / total : 0;
@@ -3398,7 +3401,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         std::fprintf(stderr, "  %s%-18s %9.1f us%s\n", B, "total", total, R);
     }
     diag_summary();
-    if (skip_teardown && !cache_session && !std::getenv("FTLC_PROFILE")) {
+    if (skip_teardown && !cache_session && !std::getenv("FORKED_SUPER_FAST_COMP_PROFILE")) {
         std::fflush(nullptr);
         _exit(0);
     }
@@ -3440,13 +3443,13 @@ int replay(const Ftl::BuildCache::Result& r) {
 }
 
 StringView uncached_variable() {
-    static constexpr StringView same_output[] = {"FTLC_CACHE=", "FTLC_CACHE_DIR=", "FTLC_CACHE_SIZE=",
-        "FTLC_CACHE_VERIFY=", "FTLC_NOCACHE=", "FTLC_JOBS=", "FTLC_MIN_PARALLEL_WORK=",
-        "FTLC_VERIFY_IR=", "FTLC_RUN_CACHE_MAX=", "FTLC_DIFF_TIMEOUT=", "FTLC_REQUIRE_LEVEL=",
-        "FTLC_LINK_AGAIN="};
+    static constexpr StringView same_output[] = {"FORKED_SUPER_FAST_COMP_CACHE=", "FORKED_SUPER_FAST_COMP_CACHE_DIR=", "FORKED_SUPER_FAST_COMP_CACHE_SIZE=",
+        "FORKED_SUPER_FAST_COMP_CACHE_VERIFY=", "FORKED_SUPER_FAST_COMP_NOCACHE=", "FORKED_SUPER_FAST_COMP_JOBS=", "FORKED_SUPER_FAST_COMP_MIN_PARALLEL_WORK=",
+        "FORKED_SUPER_FAST_COMP_VERIFY_IR=", "FORKED_SUPER_FAST_COMP_RUN_CACHE_MAX=", "FORKED_SUPER_FAST_COMP_DIFF_TIMEOUT=", "FORKED_SUPER_FAST_COMP_REQUIRE_LEVEL=",
+        "FORKED_SUPER_FAST_COMP_LINK_AGAIN="};
     for (char** e = environ; *e; ++e) {
         StringView v(*e);
-        if (v.starts_with("FTLC_") && none_of(same_output, [&](StringView a) { return v.starts_with(a); }))
+        if (v.starts_with("FORKED_SUPER_FAST_COMP_") && none_of(same_output, [&](StringView a) { return v.starts_with(a); }))
             return v.substr(0, v.find('='));
     }
     return {};
@@ -3517,11 +3520,11 @@ static void on_crash(int sig) {
 }
 static void catch_crashes(const Vec<const char*>& inputs) {
 #if !defined(__SANITIZE_ADDRESS__)
-    String s = "ftlc: internal compiler error (signal ";
+    String s = "forked-super-fast-comp: internal compiler error (signal ";
     crash_at = s.size();
     s += ")";
     for (usize k = 0; k < inputs.size(); ++k) s += (k ? ", " : " while compiling "), s += inputs[k];
-    s += "\nThis is a bug in FTLC. Report it: https://rysana.com/ftlc/issues\n";
+    s += "\nThis is a bug in forked-super-fast-comp. Report it: https://github.com/mjh316/forked-super-fast-comp/issues\n";
     if constexpr (Ftl::host_is_experimental) s += Ftl::experimental_host(false);
     crash_len = min(s.size(), sizeof crash_line);
     std::memcpy(crash_line, s.data(), crash_len);
@@ -3589,7 +3592,7 @@ int main_on_large_stack(int argc, char** argv) {
             BuildCache::touch(pack_path);
         }
         session.funcs.salt = BuildCache::build_id(cache_cfg);
-        const char* verify = std::getenv("FTLC_CACHE_VERIFY");
+        const char* verify = std::getenv("FORKED_SUPER_FAST_COMP_CACHE_VERIFY");
         session.funcs.verify = verify && *verify && std::strcmp(verify, "0") != 0;
         Backend::func_code_cache = &session.funcs;
         Track::recorder = &session.rec;
@@ -3642,7 +3645,7 @@ int compile_main(Options& opt) {
     auto forked = [](const char* what, auto&& fn) {
 #if defined(__wasi__)
         static_cast<void>(fn);
-        return (Ftl::fatal("%s is not available in the WebAssembly ftlc", what), 1);
+        return (Ftl::fatal("%s is not available in the WebAssembly forked-super-fast-comp", what), 1);
 #else
         static_cast<void>(what);
         pid_t pid = Ftl::Run::fork_child();
@@ -3652,7 +3655,7 @@ int compile_main(Options& opt) {
 #endif
     };
     if (!opt.pgo_train.empty()) {
-        String dir_s = Ftl::temp_root() + "/ftlc-pgo-XXXXXX";
+        String dir_s = Ftl::temp_root() + "/forked-super-fast-comp-pgo-XXXXXX";
         char* dir = dir_s.data();
         if (!mkdtemp(dir)) fatal("--pgo-train: cannot create a temporary directory: {}", std::strerror(errno));
         String exe = String(dir) + "/exe", prof = exe + ".ftlprof", cmd = opt.pgo_train, quoted = "'";
@@ -3672,9 +3675,9 @@ int compile_main(Options& opt) {
         int failed = forked("--pgo-train", [&] { return compile_main(gen); });
         auto t1 = Clock::now();
         if (!failed) {
-            setenv("FTLC_PROFILE", prof.c_str(), 1);
+            setenv("FORKED_SUPER_FAST_COMP_PROFILE", prof.c_str(), 1);
             int status = Run::exit_status(Run::spawn({"/bin/sh", "-c", cmd}, -1, -1, -1, 0));
-            unsetenv("FTLC_PROFILE");
+            unsetenv("FORKED_SUPER_FAST_COMP_PROFILE");
             if (access(prof.c_str(), F_OK) != 0 && !Ftl::diag_no_warnings())
                 Ftl::diag_driver_message(false, "--pgo-train: the training run wrote no profile (exit " + std::to_string(status)
                                                     + "; did the program end with _exit?): the result is the plain build");
@@ -3685,7 +3688,7 @@ int compile_main(Options& opt) {
         unlink(exe.c_str()), unlink(prof.c_str()), rmdir(dir);
         auto s = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<f64>(b - a).count(); };
         if (opt.time_phases)
-            std::fprintf(stderr, "ftlc --pgo-train  instrumented compile %.3f s, training run %.3f s, final compile "
+            std::fprintf(stderr, "forked-super-fast-comp --pgo-train  instrumented compile %.3f s, training run %.3f s, final compile "
                          "%.3f s, total %.3f s\n", s(t0, t1), s(t1, t2), s(t2, t3), s(t0, t3));
         if (opt.time_json)
             std::fprintf(stderr, "{\"pgo_gen\": %.6f, \"pgo_train\": %.6f, \"pgo_use\": %.6f, \"pgo_total\": %.6f}\n",
@@ -3750,7 +3753,7 @@ int compile_main(Options& opt) {
             }
         if (lib_paths[l].empty() && !runtime_library(name))
             Ftl::fatal(
-                "-l%s: FTLC does not link prebuilt libraries (it builds a program and its dependencies from source): "
+                "-l%s: forked-super-fast-comp does not link prebuilt libraries (it builds a program and its dependencies from source): "
                 "add the library's sources to the command", name.c_str()
             );
         libs_linked |= !lib_units[l].empty();
@@ -3795,9 +3798,9 @@ int compile_main(Options& opt) {
 
 #if defined(__FTLC__) && defined(__x86_64__) && defined(__linux__)
 #if defined(__AVX2__) && defined(__BMI2__)
-#define FTL_GATE_HEAD "ftlc: this build needs a CPU with AVX2 and BMI2 (Intel Haswell, 2013, or newer); missing:"
+#define FTL_GATE_HEAD "forked-super-fast-comp: this build needs a CPU with AVX2 and BMI2 (Intel Haswell, 2013, or newer); missing:"
 #else
-#define FTL_GATE_HEAD "ftlc: this build needs a newer CPU; missing:"
+#define FTL_GATE_HEAD "forked-super-fast-comp: this build needs a newer CPU; missing:"
 #endif
 #define FTL_CPUID(leaf, a, b, c, d) __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(leaf), "c"(sub))
 __attribute__((target("arch=x86-64"), noinline)) static void gate_say(const char* s, long n) {
@@ -3954,7 +3957,7 @@ extern "C" __attribute__((target("arch=x86-64"), noinline)) void __ftl_cpu_gate(
 #endif
 #if defined(__FTLC__) && defined(__aarch64__) && defined(__linux__)
 #define FTL_GATE_MSG                                                                                                  \
-    "ftlc: this build needs an arm64 CPU with LSE atomics (ARMv8.1: Cortex-A55, A76, Neoverse N1, Graviton2, "      \
+    "forked-super-fast-comp: this build needs an arm64 CPU with LSE atomics (ARMv8.1: Cortex-A55, A76, Neoverse N1, Graviton2, "      \
     "Raspberry Pi 5, or newer); missing: LSE\n"
 extern "C" __attribute__((noinline)) void __ftl_cpu_gate(const long* sp) {
     if (!sp) return;
