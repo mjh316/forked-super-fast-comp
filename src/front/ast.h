@@ -559,6 +559,7 @@ struct Expr {
     }
     u8 vph() const { return kind == ExprKind::Int && (bit_offset & 0xF0) == 0xF0 ? bit_offset & 0xF : 0; }
     bool is_vph() const { return vph() == 1; }
+    bool direct_list() const { return kind == ExprKind::InitList && bit_offset == 1; }
 
   private:
     static Vec<Expr*>* copy_list(const Vec<Expr*>& v);
@@ -690,6 +691,7 @@ struct Func {
     bool dispatcher = false;
     bool fp_thunk = false;
     bool vol_locals = false;
+    bool rt_vol = false;
     bool uses_alloca = false;
     bool always_inline = false;
     bool conv_by_name = false;
@@ -784,6 +786,7 @@ struct Program {
     bool has_coroutines = false;
     bool has_volatile = false;
     bool volatile_seen = false;
+    bool rt_vol_global = false;
     bool cxx = false;
     u32 vec_layout = 0;
     u32 str_layout = 0;

@@ -12,15 +12,23 @@ namespace {
 
 constexpr int unroll = 2;
 
-static const Inst* object_root(const Inst* p) {
-    p = base_offset(p, false).base;
+static const Inst* object_root(const Function& f, const Inst* p) {
+    auto scaled = [](const Inst* x) { return (x->op == Op::Shl || x->op == Op::Mul) && x->ops[1]->is_const(); };
+    for (int k = 0; k < 4; ++k) {
+        p = base_offset(p, false).base;
+        if (p->op != Op::Add || p->ty != Ty::I64 || p->int_addr) break;
+        if (scaled(p->ops[1]) && !scaled(p->ops[0])) p = p->ops[0];
+        else if (scaled(p->ops[0]) && !scaled(p->ops[1])) p = p->ops[1];
+        else break;
+    }
+    if (p->op == Op::Arg) return usize(p->imm) < f.restrict_params.size() && f.restrict_params[p->imm] ? p : nullptr;
     return p->op == Op::Alloca || p->op == Op::GlobalAddr || p->op == Op::StrAddr ? p : nullptr;
 }
-static bool distinct_objects(const Inst* a, const Inst* b) {
-    const Inst* x = object_root(a);
-    const Inst* y = object_root(b);
+static bool distinct_objects(const Function& f, const Inst* a, const Inst* b) {
+    const Inst* x = object_root(f, a);
+    const Inst* y = object_root(f, b);
     if (!x || !y) return false;
-    if (x->op == Op::Alloca || y->op == Op::Alloca) return x != y;
+    if (x->op == Op::Alloca || y->op == Op::Alloca || x->op == Op::Arg || y->op == Op::Arg) return x != y;
     return x->op != y->op || x->imm != y->imm;
 }
 
@@ -195,7 +203,7 @@ static Inst* disjoint(Function& f, Block* g, Inst* x, u32 xs, Inst* s, u32 ss, c
 }
 
 static Inst* and_disjoint(Function& f, Block* g, Inst* ok, Inst* x, u32 xs, Inst* s, u32 ss, const CountedLoop& c) {
-    if (distinct_objects(x, s)) return ok;
+    if (distinct_objects(f, x, s)) return ok;
     Inst* d = disjoint(f, g, x, xs, s, ss, c);
     return ok ? IRBuilder(f).before_terminator(g).make(Op::And, Ty::I32, {ok, d}) : d;
 }
@@ -930,7 +938,7 @@ class FloatVectorizer : public LoopDriver<FloatVectorizer> {
         SpanPairs pairs;
         for (Inst* s : store_bases) {
             for (Inst* x : bases) {
-                if (x == s || (!walk_ && distinct_objects(x, s))) continue;
+                if (x == s || (!walk_ && distinct_objects(f_, x, s))) continue;
                 bool ahead = !walk_ && !rev_ && !arms_.arm && loads_ahead(b, x, s, [&](const Inst* i) -> const Inst* {
                     Inst* base = nullptr;
                     if (is_half(i) || is_half_store(i)) return nullptr;
@@ -958,7 +966,7 @@ class FloatVectorizer : public LoopDriver<FloatVectorizer> {
                     lo = std::min(lo, off), hi = max(hi, off + i64(ty_size(l->mem)));
             Inst *p = nullptr, *end = nullptr;
             auto check = [&](Inst* sb, i64 size) {
-                if (distinct_objects(ub, sb)) return;
+                if (distinct_objects(f_, ub, sb)) return;
                 if (!p) {
                     p = gb.make(Op::Add, Ty::I64, {ub, ib_.entry_const(Ty::I64, lo)});
                     end = gb.make(Op::Add, Ty::I64, {ub, ib_.entry_const(Ty::I64, hi)});
@@ -2390,8 +2398,8 @@ class IntVectorizer : public LoopDriver<IntVectorizer> {
         }
         bool overlap_checks = false;
         for (Inst* s : store_bases) {
-            for (Inst* x : bases) overlap_checks |= x != s && (walk_ || !distinct_objects(x, s));
-            for (Inst* i : b->insts) overlap_checks |= is_uni(i) && !distinct_objects(i->ops[0], s);
+            for (Inst* x : bases) overlap_checks |= x != s && (walk_ || !distinct_objects(f_, x, s));
+            for (Inst* i : b->insts) overlap_checks |= is_uni(i) && !distinct_objects(f_, i->ops[0], s);
         }
         Block* tg = overlap_checks ? f_.new_block() : g;
         auto tgb = ib_.before_terminator(tg);
@@ -2430,7 +2438,7 @@ class IntVectorizer : public LoopDriver<IntVectorizer> {
             return 0;
         };
         auto pair_check = [&](Inst* x, Inst* s) -> Inst* {
-            if (x == s || (!walk_ && distinct_objects(x, s))) return nullptr;
+            if (x == s || (!walk_ && distinct_objects(f_, x, s))) return nullptr;
             u32 ns = narrowing_store_size(s), ss = ns ? ns : ty_size(lane_);
             if (contains(tri_bases, x))
                 return disjoint(f_, g, x, 3, s, ss, c);
@@ -2483,7 +2491,7 @@ class IntVectorizer : public LoopDriver<IntVectorizer> {
                 if (Inst* ap = pair_check(x, s)) ok = ok ? gb.make(Op::And, Ty::I32, {ok, ap}) : ap;
         for (Inst* s : store_bases)
             for (Inst* i : b->insts) {
-                if (!is_uni(i) || distinct_objects(i->ops[0], s)) continue;
+                if (!is_uni(i) || distinct_objects(f_, i->ops[0], s)) continue;
                 const u32 ns = narrowing_store_size(s);
                 const i64 store_size = ns ? ns : esize;
                 auto at = [&](Inst* j) {

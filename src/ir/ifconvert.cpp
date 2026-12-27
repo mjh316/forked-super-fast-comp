@@ -392,6 +392,11 @@ bool if_convert(Function& f, bool wide, bool floats, bool extremes) {
                 ok = false;
                 break;
             }
+        if (ok && selects >= 2 && !br->unpredictable)
+            for (const Inst* phi : j->phis())
+                for (const Inst* v : {phi->ops[k_t], phi->ops[k_e]})
+                    ok &= phi->ops[k_t] == phi->ops[k_e] || v->op != Op::Const || v->ty != Ty::I64
+                        || v->imm == i64(i32(v->imm));
         if (!ok || selects > lim.selects || (selects == 0 && !arm_t && !arm_e)
             || (floats && float_selects == 0 && !converts()))
             continue;

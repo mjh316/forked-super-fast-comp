@@ -214,10 +214,19 @@ int __ftl_tz_read(void) {
   unsigned long cap = 1 << 16, n = 0;
   unsigned char* b = (unsigned char*)malloc(cap);
   for (;;) {
-    if (n == cap) b = (unsigned char*)realloc(b, cap *= 2);
+    if (b && n == cap) {
+      unsigned char* g = cap < (1ul << 18) ? (unsigned char*)realloc(b, cap *= 2) : 0;
+      if (!g) free(b);
+      b = g;
+    }
+    if (!b) {
+      close(fd);
+      return 2;
+    }
     long r = read(fd, b + n, cap - n);
     if (r <= 0) break;
     n += (unsigned long)r;
+    if (n >= 4 && memcmp(b, "TZif", 4) != 0) break;
   }
   close(fd);
   if (n < 44 || memcmp(b, "TZif", 4) != 0) {

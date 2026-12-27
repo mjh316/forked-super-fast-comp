@@ -143,6 +143,10 @@ struct Elf64_auxv_t {
     unsigned long a_val;
   } a_un;
 };
+struct Elf64_Rel {
+  Elf64_Addr r_offset;
+  Elf64_Xword r_info;
+};
 constexpr long DT_NULL = 0, DT_NEEDED = 1, DT_PLTRELSZ = 2, DT_PLTGOT = 3, DT_HASH = 4, DT_STRTAB = 5, DT_SYMTAB = 6,
                DT_RELA = 7, DT_RELASZ = 8, DT_RELAENT = 9, DT_STRSZ = 10, DT_SYMENT = 11, DT_INIT = 12, DT_FINI = 13,
                DT_SONAME = 14, DT_RPATH = 15, DT_SYMBOLIC = 16, DT_REL = 17, DT_RELSZ = 18, DT_RELENT = 19,
@@ -150,6 +154,29 @@ constexpr long DT_NULL = 0, DT_NEEDED = 1, DT_PLTRELSZ = 2, DT_PLTGOT = 3, DT_HA
                DT_VERSYM = 0x6ffffff0, DT_VERDEF = 0x6ffffffc, DT_VERDEFNUM = 0x6ffffffd, DT_VERNEED = 0x6ffffffe,
                DT_VERNEEDNUM = 0x6fffffff;
 constexpr int SHN_LORESERVE = 0xff00, VER_FLG_BASE = 1, VER_FLG_WEAK = 2, VER_NDX_LOCAL = 0, VER_NDX_GLOBAL = 1;
+#if defined(__linux__)
+struct dl_phdr_info {
+  Elf64_Addr dlpi_addr;
+  const char* dlpi_name;
+  const Elf64_Phdr* dlpi_phdr;
+  Elf64_Half dlpi_phnum;
+  unsigned long long dlpi_adds, dlpi_subs;
+  size_t dlpi_tls_modid;
+  void* dlpi_tls_data;
+};
+unsigned long __ftl_auxval(unsigned long type);
+inline int dl_iterate_phdr(int (*callback)(dl_phdr_info*, size_t, void*), void* data) {
+  const Elf64_Phdr* ph = (const Elf64_Phdr*)__ftl_auxval(3);
+  Elf64_Half n = (Elf64_Half)__ftl_auxval(5);
+  if (!ph) return 0;
+  dl_phdr_info info = {0, "", ph, n, 1, 0, 0, nullptr};
+  for (Elf64_Half i = 0; i < n; ++i) {
+    if (ph[i].p_type == PT_PHDR) info.dlpi_addr = (Elf64_Addr)ph - ph[i].p_vaddr;
+    if (ph[i].p_type == PT_TLS) info.dlpi_tls_modid = 1;
+  }
+  return callback(&info, sizeof info, data);
+}
+#endif
 //@section utility
 template <class T, class U> constexpr bool cmp_equal(T t, U u) {
   if constexpr (is_signed_v<T> == is_signed_v<U>) return t == u;

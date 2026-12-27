@@ -341,6 +341,9 @@ u64 known_umax(const Inst* v, int depth) {
                 case VToIntKind::MoveMaskB: return wide ? 0xFFFFFFFFu : 0xFFFFu;
                 case VToIntKind::MoveMaskPs: return wide ? 0xFFu : 0xFu;
                 case VToIntKind::MoveMaskPd: return wide ? 0xFu : 0x3u;
+                case VToIntKind::PTestZ:
+                case VToIntKind::PTestC:
+                case VToIntKind::PTestNzc: return 1;
                 default: return all;
             }
         }
@@ -2531,6 +2534,15 @@ bool simplify(Function& f, bool lower_div, OfferedUses* offered) {
                         changed = true;
                         continue;
                     }
+                }
+                if (i->op == Op::Shl && i->ty == Ty::I64 && c >= 32 && c < 64 && x->op == Op::SExt
+                    && x->ops[0]->ty == Ty::I32 && single_use(x)) {
+                    Inst* z = IRBuilder(f).at(b, k).make(Op::ZExt, Ty::I64, {x->ops[0]});
+                    if (usize(x->ops[0]->id) < nuses.size()) ++nuses[x->ops[0]->id];
+                    --nuses[x->id];
+                    set_operands(i, {z, i->ops[1]});
+                    changed = true;
+                    continue;
                 }
                 if (i->op == Op::Mul && x->op == Op::Shl && x->ty == i->ty && x->ops[1]->is_const() && x->ops[1]->imm > 0
                     && x->ops[1]->imm < (i->ty == Ty::I64 ? 64 : 32) && !is_pow2(c)) {

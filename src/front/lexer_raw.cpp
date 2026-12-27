@@ -89,6 +89,14 @@ u8 floatn_suffix(StringView s, bool c) {
         : w == "bf16" ? SufSoft | SufUnsigned : 0;
     return f ? f | imag : 0;
 }
+inline bool int_suffix_ok(StringView s, bool cxx) {
+    bool u = (s[0] | 32) == 'u';
+    if (u) s.remove_prefix(1);
+    if (s.starts_with("ll") || s.starts_with("LL")) s.remove_prefix(2);
+    else if (!s.empty() && ((s[0] | 32) == 'l' || (cxx && (s[0] | 32) == 'z'))) s.remove_prefix(1);
+    if (!u && !s.empty() && (s[0] | 32) == 'u') s.remove_prefix(1);
+    return s.empty();
+}
 bool c_suffix(StringView s, bool is_float) {
     if (imag_suffix(s.back())) s.remove_suffix(1);
     else if (imag_suffix(s.front())) s.remove_prefix(1);
@@ -400,6 +408,7 @@ struct RawLexer {
     bool keep_pp_numbers = true;
     bool bad_suffix = false;
     char no_digits = 0;
+    char odd_suffix = 0;
     bool spellings = lex_options.spellings;
     bool cxx = lex_options.cxx;
     char bad_digit = 0;
@@ -918,7 +927,9 @@ struct RawLexer {
             }
         }
         const char* sfx = p;
-        while (p < end && (is_id_char(*p) || (*p == '\'' && p + 1 < end && is_id_char(p[1])))) ++p;
+        while (p < end && (is_id_char(*p) || (*p == '\'' && p + 1 < end && is_id_char(p[1])) || *p == '.'
+                           || ((*p == '+' || *p == '-') && ((p[-1] | 32) == 'e' || (p[-1] | 32) == 'p'))))
+            ++p;
         bool ext_sfx = p > sfx && *sfx == '_' && p < end && (u8(*p) >= 0x80 || *p == '\\') && cxx_here();
         if (ext_sfx) [[unlikely]] {
             String rest;
@@ -940,11 +951,17 @@ struct RawLexer {
             float_rounded = v != t.fval;
             t.fval = v;
         }
-        if (sfx < p && !cxx_here() && !c_suffix(StringView(sfx, usize(p - sfx)), t.kind == Tok::FloatLit))
+        odd_suffix = 0;
+        if (plain && sfx < p
+            && (t.kind == Tok::FloatLit ? cxx_here() && (p - sfx > 1 || (*sfx | 32) == 'u')
+                                        : p - sfx > 1 && !int_suffix_ok(StringView(sfx, usize(p - sfx)), cxx_here())))
+            [[unlikely]]
+            odd_suffix = t.kind == Tok::FloatLit ? 2 : 1;
+        if (sfx < p && !cxx_here() && !odd_suffix && !c_suffix(StringView(sfx, usize(p - sfx)), t.kind == Tok::FloatLit))
             bad_suffix = true, plain = false;
         bool radix = t.kind == Tok::IntLit && s[0] == '0' && sfx > s + 1;
         if (radix) t.suffix |= SufRadix;
-        if (keep_pp_numbers && (radix || !plain || no_digits || (in_directive && (is_float || sfx < p)))) {
+        if (keep_pp_numbers && (radix || !plain || no_digits || odd_suffix || (in_directive && (is_float || sfx < p)))) {
             t.kind = Tok::PPNumber;
             t.str = u32(out.strings.size());
             out.strings.emplace_back(s, p);
@@ -1603,6 +1620,12 @@ struct RawLexer {
             fatal(loc, "invalid digit '%c' in %s constant", bad_digit, (sp[1] | 0x20) == 'b' ? "binary" : "octal");
         if (np_suffix) fatal_unsupported(loc, *np_suffix);
         if (bad_suffix) fatal(loc, "invalid suffix on numeric literal '{}'", sp);
+        if (odd_suffix) [[unlikely]] {
+            usize k = sp.size();
+            while (k > 0 && StringView(odd_suffix == 2 ? "uUlLfF" : "uUlLzZ").find(sp[k - 1]) != StringView::npos) --k;
+            if (odd_suffix == 2) fatal(loc, "invalid suffix \"{}\" on floating constant", sp.substr(k));
+            warning(Warn::InvalidNumberLiteral, loc, "invalid suffix \"{}\" on integer constant", sp.substr(k));
+        }
         if (no_digits == 'e' && !bad_digit && !bad_suffix)
             warning(Warn::InvalidNumberLiteral, loc, "exponent has no digits in '{}'", sp);
         else if (no_digits && !bad_digit && !bad_suffix)

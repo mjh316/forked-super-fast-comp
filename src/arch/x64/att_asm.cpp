@@ -82,13 +82,24 @@ constexpr Fixed fixed_ops[] = {
     {"fninit", "\xDB\xE3"}, {"fnclex", "\xDB\xE2"}, {"fwait", "\x9B"}, {"lock", "\xF0"}, {"rep", "\xF3"},
     {"repe", "\xF3"}, {"repz", "\xF3"}, {"repne", "\xF2"}, {"repnz", "\xF2"}, {"data16", "\x66"},
     {"saveprevssp", "\xF3\x0F\x01\xEA"}, {"setssbsy", "\xF3\x0F\x01\xE8"}, {"pconfig", "\x0F\x01\xC5"},
+    {"finit", "\x9B\xDB\xE3"}, {"fclex", "\x9B\xDB\xE2"}, {"wait", "\x9B"}, {"fld1", "\xD9\xE8"},
+    {"fldl2t", "\xD9\xE9"}, {"fldl2e", "\xD9\xEA"}, {"fldpi", "\xD9\xEB"}, {"fldlg2", "\xD9\xEC"},
+    {"fldln2", "\xD9\xED"}, {"fldz", "\xD9\xEE"}, {"fchs", "\xD9\xE0"}, {"fabs", "\xD9\xE1"}, {"ftst", "\xD9\xE4"},
+    {"fxam", "\xD9\xE5"}, {"f2xm1", "\xD9\xF0"}, {"fyl2x", "\xD9\xF1"}, {"fptan", "\xD9\xF2"},
+    {"fpatan", "\xD9\xF3"}, {"fxtract", "\xD9\xF4"}, {"fprem1", "\xD9\xF5"}, {"fdecstp", "\xD9\xF6"},
+    {"fincstp", "\xD9\xF7"}, {"fprem", "\xD9\xF8"}, {"fyl2xp1", "\xD9\xF9"}, {"fsqrt", "\xD9\xFA"},
+    {"fsincos", "\xD9\xFB"}, {"frndint", "\xD9\xFC"}, {"fscale", "\xD9\xFD"}, {"fsin", "\xD9\xFE"},
+    {"fcos", "\xD9\xFF"}, {"fnop", "\xD9\xD0"}, {"fcompp", "\xDE\xD9"}, {"fucompp", "\xDA\xE9"},
+    {"cli", "\xFA"}, {"sti", "\xFB"}, {"swapgs", "\x0F\x01\xF8"}, {"wrmsr", "\x0F\x30"}, {"rdmsr", "\x0F\x32"},
+    {"rdpmc", "\x0F\x33"}, {"invd", "\x0F\x08"}, {"wbinvd", "\x0F\x09"}, {"clts", "\x0F\x06"}, {"iretq", "\x48\xCF"},
 };
 
 struct ExtOp {
     StringView name;
-    const char* opcode;
+    StringView opcode;
     u8 prefix, ext, flags;
 };
+constexpr StringView op_0f00("\x0F\x00", 2);
 constexpr ExtOp ext_ops[] = {
     {"fxsave", "\x0F\xAE", 0, 0, 1}, {"fxrstor", "\x0F\xAE", 0, 1, 1}, {"ldmxcsr", "\x0F\xAE", 0, 2, 1},
     {"stmxcsr", "\x0F\xAE", 0, 3, 1}, {"xsave", "\x0F\xAE", 0, 4, 1}, {"xrstor", "\x0F\xAE", 0, 5, 1},
@@ -109,6 +120,10 @@ constexpr ExtOp ext_ops[] = {
     {"rdsspq", "\x0F\x1E", 0xF3, 1, 2}, {"rdsspd", "\x0F\x1E", 0xF3, 1, 2}, {"incsspq", "\x0F\xAE", 0xF3, 5, 2},
     {"incsspd", "\x0F\xAE", 0xF3, 5, 2}, {"rstorssp", "\x0F\x01", 0xF3, 5, 1}, {"clrssbsy", "\x0F\xAE", 0xF3, 6, 1},
     {"senduipi", "\x0F\xC7", 0xF3, 6, 10},
+    {"lgdt", "\x0F\x01", 0, 2, 1}, {"lidt", "\x0F\x01", 0, 3, 1}, {"sgdt", "\x0F\x01", 0, 0, 1},
+    {"sidt", "\x0F\x01", 0, 1, 1}, {"invlpg", "\x0F\x01", 0, 7, 1}, {"ltr", op_0f00, 0, 3, 8},
+    {"lldt", op_0f00, 0, 2, 8}, {"str", op_0f00, 0, 1, 8}, {"sldt", op_0f00, 0, 0, 8}, {"lmsw", "\x0F\x01", 0, 6, 8},
+    {"smsw", "\x0F\x01", 0, 4, 8},
 };
 
 struct RegOp {
@@ -121,6 +136,28 @@ constexpr RegOp reg_ops[] = {
     {"tzcnt", 0xF3, "\x0F\xBC"}, {"adcx", 0x66, "\x0F\x38\xF6"}, {"adox", 0xF3, "\x0F\x38\xF6"},
     {"lar", 0, "\x0F\x02"}, {"lsl", 0, "\x0F\x03"},
 };
+
+struct X87Form { StringView name; u8 opcode, ext; char form; };
+constexpr X87Form x87_ops[] = {
+    {"flds", 0xD9, 0, 'm'}, {"fldl", 0xDD, 0, 'm'}, {"fldt", 0xDB, 5, 'm'}, {"fsts", 0xD9, 2, 'm'},
+    {"fstl", 0xDD, 2, 'm'}, {"fstps", 0xD9, 3, 'm'}, {"fstpl", 0xDD, 3, 'm'}, {"fstpt", 0xDB, 7, 'm'},
+    {"filds", 0xDF, 0, 'm'}, {"fildl", 0xDB, 0, 'm'}, {"fildll", 0xDF, 5, 'm'}, {"fildq", 0xDF, 5, 'm'},
+    {"fists", 0xDF, 2, 'm'}, {"fistl", 0xDB, 2, 'm'}, {"fistps", 0xDF, 3, 'm'}, {"fistpl", 0xDB, 3, 'm'},
+    {"fistpll", 0xDF, 7, 'm'}, {"fistpq", 0xDF, 7, 'm'}, {"fisttps", 0xDF, 1, 'm'}, {"fisttpl", 0xDB, 1, 'm'},
+    {"fisttpll", 0xDD, 1, 'm'}, {"fisttpq", 0xDD, 1, 'm'}, {"fbld", 0xDF, 4, 'm'}, {"fbstp", 0xDF, 6, 'm'},
+    {"frstor", 0xDD, 4, 'm'}, {"fnsave", 0xDD, 6, 'm'},
+    {"fld", 0xD9, 0, '1'}, {"fst", 0xDD, 2, '1'}, {"fstp", 0xDD, 3, '1'}, {"ffree", 0xDD, 0, '1'},
+    {"ffreep", 0xDF, 0, '1'}, {"fxch", 0xD9, 1, '0'}, {"fcom", 0xD8, 2, '0'}, {"fcomp", 0xD8, 3, '0'},
+    {"fucom", 0xDD, 4, '0'}, {"fucomp", 0xDD, 5, '0'}, {"fcomi", 0xDB, 6, 'c'}, {"fcomip", 0xDF, 6, 'c'},
+    {"fcompi", 0xDF, 6, 'c'}, {"fucomi", 0xDB, 5, 'c'}, {"fucomip", 0xDF, 5, 'c'}, {"fucompi", 0xDF, 5, 'c'},
+    {"fcmovb", 0xDA, 0, 'v'}, {"fcmovnae", 0xDA, 0, 'v'}, {"fcmove", 0xDA, 1, 'v'}, {"fcmovbe", 0xDA, 2, 'v'},
+    {"fcmovna", 0xDA, 2, 'v'}, {"fcmovu", 0xDA, 3, 'v'}, {"fcmovnb", 0xDB, 0, 'v'}, {"fcmovae", 0xDB, 0, 'v'},
+    {"fcmovne", 0xDB, 1, 'v'}, {"fcmovnbe", 0xDB, 2, 'v'}, {"fcmova", 0xDB, 2, 'v'}, {"fcmovnu", 0xDB, 3, 'v'},
+    {"fadd", 0xD8, 0, 'a'}, {"fmul", 0xD8, 1, 'a'}, {"fsub", 0xD8, 4, 'a'}, {"fsubr", 0xD8, 5, 'a'},
+    {"fdiv", 0xD8, 6, 'a'}, {"fdivr", 0xD8, 7, 'a'}, {"faddp", 0xDE, 0, 'p'}, {"fmulp", 0xDE, 1, 'p'},
+    {"fsubp", 0xDE, 4, 'p'}, {"fsubrp", 0xDE, 5, 'p'}, {"fdivp", 0xDE, 6, 'p'}, {"fdivrp", 0xDE, 7, 'p'},
+};
+constexpr StringView x87_arith[] = {"add", "mul", "com", "comp", "sub", "subr", "div", "divr"};
 
 enum : u8 { VImm = 1, VW = 2, VStore = 4, VGpr = 8, VVexW = 16 };
 struct VecOp { StringView name; u8 pp, map, opcode, store, flags; };
@@ -568,6 +605,14 @@ struct Assembler {
             o.cls = 1, o.high = true;
             o.reg = s == "ah" ? 4 : s == "ch" ? 5 : s == "dh" ? 6 : 7;
             return true;
+        }
+        if (s.starts_with("st")) {
+            String t;
+            for (char c : s.substr(2))
+                if (c != ' ' && c != '\t') t += c;
+            o.cls = 10;
+            if (t.empty()) return o.reg = 0, true;
+            return t.size() == 3 && t[0] == '(' && t[1] >= '0' && t[1] <= '7' && t[2] == ')' && (o.reg = t[1] - '0', true);
         }
         return att_register(s, o.reg, o.cls);
     }
@@ -1270,7 +1315,10 @@ struct Assembler {
                 return byte(0), true;
             }
         if (name == "ret" && n == 1 && ops[0].kind == 'i') return byte(0xC2), imm(ops[0].imm, 2), true;
-        if (name == "fnstsw" && n == 1 && ops[0].kind == 'r') return out += "\xDF\xE0", true;
+        if (name == "fnstsw" && (n == 0 || (n == 1 && ops[0].kind == 'r'))) {
+            if (n && (ops[0].cls != 2 || ops[0].reg)) return fail("invalid: operand type mismatch for 'fnstsw'"), true;
+            return out += "\xDF\xE0", true;
+        }
         for (const ExtOp& t : ext_ops)
             if (name == t.name && n == 1) {
                 const Operand& o = ops[0];
@@ -1281,6 +1329,57 @@ struct Assembler {
                 return legacy(s == 8 ? 8 : 0, t.prefix, t.opcode, nullptr, t.ext, o), true;
             }
         return false;
+    }
+
+    bool x87(String& name, const Vec<Operand>& ops) {
+        auto st = [](const Operand& o) { return o.kind == 'r' && o.cls == 10; };
+        auto invalid = [&] { return fail("invalid: operand type mismatch for '" + name + "'"), true; };
+        if (name[0] != 'f') return any_of(ops, st) && invalid();
+        for (StringView w : {"fstsw", "fstcw", "fstenv", "fsave"})
+            if (name == w) {
+                byte(0x9B);
+                name = "fn" + name.substr(1);
+                break;
+            }
+        usize n = ops.size();
+        auto put = [&](u8 opcode, int ext, int i) { return byte(opcode), byte(u8(0xC0 | ext << 3 | i)), true; };
+        if (n == 1 && ops[0].kind == 'm' && name.size() > 2 && (name.back() == 's' || name.back() == 'l')) {
+            bool integer = name[1] == 'i', s = name.back() == 's';
+            StringView base = StringView(name).substr(integer ? 2 : 1, name.size() - (integer ? 3 : 2));
+            for (usize k = 0; k < std::size(x87_arith); ++k)
+                if (base == x87_arith[k]) {
+                    u8 opcode = integer ? (s ? 0xDE : 0xDA) : (s ? 0xD8 : 0xDC);
+                    return legacy(0, 0, String(1, char(opcode)), nullptr, int(k), ops[0]), true;
+                }
+        }
+        for (const X87Form& t : x87_ops) {
+            if (name != t.name) continue;
+            if (t.form == 'm') {
+                if (n != 1 || ops[0].kind != 'm') return invalid();
+                return legacy(0, 0, String(1, char(t.opcode)), nullptr, t.ext, ops[0]), true;
+            }
+            if (any_of(ops, [](const Operand& o) { return o.kind == 'm'; }))
+                return fail("operand size of '" + name + "' is not known (add a size suffix)"), true;
+            if (n > 2 || !std::ranges::all_of(ops, st)) return invalid();
+            int a = n ? ops[0].reg : 1;
+            bool to_top = n == 2 && ops[1].reg == 0;
+            switch (t.form) {
+            case '1': if (n == 1) return put(t.opcode, t.ext, a); break;
+            case '0': if (n <= 1) return put(t.opcode, t.ext, a); break;
+            case 'c': if (n <= 1 || to_top) return put(t.opcode, t.ext, a); break;
+            case 'v': if (to_top) return put(t.opcode, t.ext, a); break;
+            case 'a':
+                if (n == 1 || to_top) return put(t.opcode, t.ext, a);
+                if (n == 2 && a == 0) return put(t.opcode | 4, t.ext, ops[1].reg);
+                break;
+            case 'p':
+                if (n <= 1) return put(t.opcode, t.ext, a);
+                if (a == 0) return put(t.opcode, t.ext, ops[1].reg);
+                break;
+            }
+            return invalid();
+        }
+        return any_of(ops, st) && invalid();
     }
 
     bool extend(StringView name, Vec<Operand>& ops) {
@@ -1434,7 +1533,7 @@ struct Assembler {
                     return fail("@GOTPCREL only in 'movq sym@GOTPCREL(%rip), %reg'");
                 nm = "leaq";
             }
-            if (kmask(nm, ops) || extend(nm, ops) || vector(nm, ops)) return;
+            if (x87(nm, ops) || kmask(nm, ops) || extend(nm, ops) || vector(nm, ops)) return;
             if (general(nm, 0, ops)) return check_sizes(nm, 0, ops);
             char last = nm.back();
             int size = last == 'b' ? 1 : last == 'w' ? 2 : last == 'l' ? 4 : last == 'q' ? 8 : 0;

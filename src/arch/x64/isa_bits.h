@@ -19,5 +19,23 @@ enum IsaBit : u64 {
     Serialize  = 1ull << 40, Waitpkg    = 1ull << 41, Avx512   = 1ull << 42, Avx512Icl = 1ull << 43,
     Avx512Vnni = 1ull << 44, Avx512Bf16 = 1ull << 45
 };
+struct IsaCpuid { u64 ext; u8 word, bit; };
+constexpr IsaCpuid isa_cpuid[] = {
+    {Sse2, 0, 26}, {Sse3, 1, 0}, {Pclmul, 1, 1}, {Ssse3, 1, 9}, {Sse41, 1, 19}, {Sse42, 1, 20}, {Crc32, 1, 20},
+    {Movbe, 1, 22}, {Popcnt, 1, 23}, {Aes, 1, 25}, {Xsave, 1, 26}, {Rdrnd, 1, 30}, {Fsgsbase, 2, 0}, {Bmi, 2, 3},
+    {Bmi2, 2, 8}, {Rdseed, 2, 18}, {Adx, 2, 19}, {Clflushopt, 2, 23}, {Clwb, 2, 24}, {Sha, 2, 29}, {Pku, 4, 3},
+    {Waitpkg, 4, 5}, {Gfni, 4, 8}, {Rdpid, 4, 22}, {Movdiri, 4, 27}, {Movdir64b, 4, 28}, {Serialize, 5, 14},
+    {Xsaveopt, 8, 0}, {Xsavec, 8, 1}, {Xsaves, 8, 3}, {Sahf, 3, 0}, {Lzcnt, 3, 5}, {Abm, 3, 5}, {Sse4a, 3, 6},
+    {Prfchw, 3, 8}, {Avx, 1, 28}, {Fma, 1, 12}, {F16c, 1, 29}, {Avx2, 2, 5}, {Vaes, 4, 9}, {Vpclmulqdq, 4, 10},
+    {AvxVnni, 9, 4},
+    {Avx512, 2, 16}, {Avx512, 2, 17}, {Avx512, 2, 28}, {Avx512, 2, 30}, {Avx512, 2, 31}, {Avx512Icl, 2, 21},
+    {Avx512Icl, 4, 1}, {Avx512Icl, 4, 6}, {Avx512Icl, 4, 12}, {Avx512Icl, 4, 14}, {Avx512Vnni, 4, 11},
+    {Avx512Bf16, 9, 5},
+};
+constexpr u64 isa_ymm_state = Avx | Fma | F16c | Avx2 | Vaes | Vpclmulqdq | AvxVnni;
+constexpr u64 isa_zmm_state = Avx512 | Avx512Icl | Avx512Vnni | Avx512Bf16;
+constexpr u64 isa_unchecked = Rdrnd | Rdseed | Xsave | Xsaveopt | Xsavec | Xsaves | Fsgsbase | Clflushopt | Clwb | Pku
+                              | Waitpkg | Movdiri | Movdir64b | Serialize | Rdpid | Prfchw;
+constexpr u64 isa_haswell = 0xa68ffff;
 
 }

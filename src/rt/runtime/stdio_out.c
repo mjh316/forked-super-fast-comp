@@ -187,6 +187,7 @@ __thread struct __ftl_string* __ftl_cap;
 __thread struct __ftl_string** __ftl_cap_stack;
 __thread int __ftl_cap_room;
 __thread int __ftl_cap_depth;
+static __thread int __ftl_fmt_fail;
 __thread struct __ftl_string* __ftl_sink_cap;
 __thread char* __ftl_sink_p;
 __thread unsigned long __ftl_sink_room;
@@ -416,10 +417,10 @@ void __ftl_put_fmt_int(long v, int width, int flags, int prec) {
     return;
   }
   char sb[80];
-  if (prec > 2147483647 - 72) { errno = 75; return; }
+  if (prec > 2147483647 - 72) { errno = __ftl_fmt_fail = 75; return; }
   int cap = prec > 70 ? prec + 72 : 80;
   char* b = cap > 80 ? (char*)malloc((unsigned long)cap) : sb;
-  if (!b) { errno = 12; return; }
+  if (!b) { errno = __ftl_fmt_fail = 12; return; }
   char pre[4];
   int plen = 0;
   int i = cap;
@@ -779,11 +780,11 @@ __attribute__((always_inline)) static void __ftl_put_fmt_real(double v, const st
   }
   __ftl_fmt_rmode = 0;
   long need = (sci ? 8 : X > 0 ? X + 2 : 2) + (long)fd;
-  if (need > 2147483647 - 64) { errno = 75; return; }
+  if (need > 2147483647 - 64) { errno = __ftl_fmt_fail = 75; return; }
   char* b = need <= 400 ? sb : need <= 4096 ? __ftl_fmt_long : 0;
   if (!b) {
     long r = __builtin_syscall(__FTL_NR_mmap, 0, need, 3, 34, -1, 0);
-    if (r < 0 && r > -4096) { errno = 12; return; }
+    if (r < 0 && r > -4096) { errno = __ftl_fmt_fail = 12; return; }
     b = (char*)r;
   }
   int n = __ftl_layout(b, ds, nd, X, sci, fd, (flags & (256 | 1024)) != 0, flags & 64);
@@ -833,7 +834,7 @@ static void __ftl_put_hex(int neg, unsigned long lead, unsigned long frac, int n
   } else if (prec < 0)
     while (k && !(frac & 15)) frac >>= 4, k--;
   int nz = prec > nd ? prec - nd : 0;
-  if (nz > 2147483647 - 64) { errno = 75; return; }
+  if (nz > 2147483647 - 64) { errno = __ftl_fmt_fail = 75; return; }
   char* b = sb;
   b[n++] = hx[lead];
   if (k || nz || (flags & 256)) b[n++] = '.';

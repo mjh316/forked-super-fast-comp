@@ -5,6 +5,7 @@
 #if defined(__x86_64__)
 void __builtin_ftl_vop(long enc, void* d, const void* a, const void* b);
 long __builtin_ftl_vtoint(long kind, const void* a);
+long __builtin_ftl_vtest(long kind, const void* a, const void* b);
 void __builtin_ftl_vsplat(long lanes, void* d, long x);
 void __builtin_ftl_vmov(void* d, const void* s);
 void __builtin_ftl_vop3(long enc, void* d, const void* a, const void* b, const void* c);
@@ -12,6 +13,7 @@ void __builtin_ftl_ymov(void* d, const void* s);
 void __builtin_ftl_vsplatf(long lanes, void* d, double x);
 double __builtin_ftl_vtof(long kind, const void* a);
 long __builtin_ftl_vgop(long enc, long x, long y);
+long __builtin_ftl_vstr(long enc, void* d, const void* a, const void* b, long la, long lb);
 unsigned long long __builtin_ftl_vopk(long enc, void* d, const void* a, const void* b, const void* c,
                                       unsigned long long k, const void* src);
 void __builtin_ftl_zmov(void* d, const void* s);
@@ -199,9 +201,9 @@ inline int _mm_extract_epi8(__m128i a, int i) { return (unsigned char)(_mm_extra
 inline __m128i _mm_insert_epi64(__m128i a, long long x, int i) { long long lo = _mm_cvtsi128_si64(a), hi = _mm_extract_epi64(a, 1); return i & 1 ? _mm_set_epi64x(x, lo) : _mm_set_epi64x(hi, x); }
 #define __FTLG_INS(w, sh, lk, msk, UT) inline __m128i _mm_insert_epi##w(__m128i a, int x, int i) { long long q = _mm_extract_epi64(a, i >> sh & 1); unsigned long long m = msk << w * (i & lk); q = (long long)(((unsigned long long)q & ~m) | ((unsigned long long)(UT)x << w * (i & lk))); return _mm_insert_epi64(a, q, i >> sh & 1); }
 __FTLG_INS(32, 1, 1, 0xFFFFFFFFull, unsigned) __FTLG_INS(16, 2, 3, 0xFFFFull, unsigned short) __FTLG_INS(8, 3, 7, 0xFFull, unsigned char)
-inline int _mm_testz_si128(__m128i a, __m128i b) { __m128i t = _mm_and_si128(a, b); return _mm_cvtsi128_si64(_mm_or_si128(t, _mm_unpackhi_epi64(t, t))) == 0; }
-inline int _mm_testc_si128(__m128i a, __m128i b) { return _mm_testz_si128(_mm_andnot_si128(a, _mm_set1_epi8(-1)), b); }
-inline int _mm_testnzc_si128(__m128i a, __m128i b) { return !_mm_testz_si128(a, b) && !_mm_testc_si128(a, b); }
+inline int _mm_testz_si128(__m128i a, __m128i b) { if (__builtin_ftl_isa() & 8) return (int)__builtin_ftl_vtest(12, &a, &b); __m128i t = _mm_and_si128(a, b); return _mm_cvtsi128_si64(_mm_or_si128(t, _mm_unpackhi_epi64(t, t))) == 0; }
+inline int _mm_testc_si128(__m128i a, __m128i b) { if (__builtin_ftl_isa() & 8) return (int)__builtin_ftl_vtest(13, &a, &b); return _mm_testz_si128(_mm_andnot_si128(a, _mm_set1_epi8(-1)), b); }
+inline int _mm_testnzc_si128(__m128i a, __m128i b) { if (__builtin_ftl_isa() & 8) return (int)__builtin_ftl_vtest(14, &a, &b); return !_mm_testz_si128(a, b) && !_mm_testc_si128(a, b); }
 inline int _mm_test_all_zeros(__m128i m, __m128i a) { return _mm_testz_si128(m, a); }
 inline int _mm_test_all_ones(__m128i a) { return _mm_movemask_epi8(_mm_cmpeq_epi8(a, _mm_set1_epi8(-1))) == 0xFFFF; }
 inline __m128i _mm_blendv_epi8(__m128i a, __m128i b, __m128i m) { __m128i z, s, x, y; __builtin_ftl_vsplat(8, &z, 0); __builtin_ftl_vop(0x64, &s, &z, &m); __builtin_ftl_vop(0xDF, &x, &s, &a); __builtin_ftl_vop(0xDB, &y, &s, &b); __builtin_ftl_vop(0xEB, &x, &x, &y); return x; }
@@ -306,9 +308,9 @@ inline __m128i _mm_blend_epi32(__m128i a, __m128i b, int imm) { __m128i m = _mm_
 inline __m256i _mm256_blend_epi16(__m256i a, __m256i b, int imm) { short v[16], u[16]; _mm256_storeu_si256(v, a); _mm256_storeu_si256(u, b); for (int i = 0; i < 16; i++) if (imm >> (i & 7) & 1) v[i] = u[i]; return _mm256_loadu_si256(v); }
 inline __m256i _mm256_blendv_epi8(__m256i a, __m256i b, __m256i m) { __m256i r; __builtin_ftl_vop3(__FTL_E3A(0x4C) | __FTL_Y | __FTL_IS4, &r, &a, &b, &m); return r; }
 __FTLG_V1(__ftl_hi128f, __m128i, __m256i, __FTL_E3A(0x19) | __FTL_L | __FTL_X256 | __FTL_REV | __FTL_EUN | __FTL_EIMM(1))
-inline int _mm256_testz_si256(__m256i a, __m256i b) { if (__builtin_ftl_isa() & 256) return _mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_and_si256(a, b), _mm256_setzero_si256())) == -1; __m128i t = _mm_or_si128(_mm_and_si128(__ftl_lo128(a), __ftl_lo128(b)), _mm_and_si128(__ftl_hi128f(a), __ftl_hi128f(b))); return _mm_testz_si128(t, t); }
-inline int _mm256_testc_si256(__m256i a, __m256i b) { if (__builtin_ftl_isa() & 256) return _mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_andnot_si256(a, b), _mm256_setzero_si256())) == -1; __m128i t = _mm_or_si128(_mm_andnot_si128(__ftl_lo128(a), __ftl_lo128(b)), _mm_andnot_si128(__ftl_hi128f(a), __ftl_hi128f(b))); return _mm_testz_si128(t, t); }
-inline int _mm256_testnzc_si256(__m256i a, __m256i b) { return !_mm256_testz_si256(a, b) && !_mm256_testc_si256(a, b); }
+inline int _mm256_testz_si256(__m256i a, __m256i b) { if (__builtin_ftl_isa() & 128) return (int)__builtin_ftl_vtest(12 | 16, &a, &b); __m128i t = _mm_or_si128(_mm_and_si128(__ftl_lo128(a), __ftl_lo128(b)), _mm_and_si128(__ftl_hi128f(a), __ftl_hi128f(b))); return _mm_testz_si128(t, t); }
+inline int _mm256_testc_si256(__m256i a, __m256i b) { if (__builtin_ftl_isa() & 128) return (int)__builtin_ftl_vtest(13 | 16, &a, &b); __m128i t = _mm_or_si128(_mm_andnot_si128(__ftl_lo128(a), __ftl_lo128(b)), _mm_andnot_si128(__ftl_hi128f(a), __ftl_hi128f(b))); return _mm_testz_si128(t, t); }
+inline int _mm256_testnzc_si256(__m256i a, __m256i b) { if (__builtin_ftl_isa() & 128) return (int)__builtin_ftl_vtest(14 | 16, &a, &b); return !_mm256_testz_si256(a, b) && !_mm256_testc_si256(a, b); }
 void __builtin_ftl_vmaskload(long enc, void* d, const void* p, const void* m);
 void __builtin_ftl_vmaskstore(long enc, void* p, const void* m, const void* s);
 #define __FTL_MASKLS(sfx, V, T, M, f, enc)                                                                     \
@@ -449,6 +451,8 @@ inline __m512i _mm512_set_epi16(short e31, short e30, short e29, short e28, shor
 }
 inline __m512i _mm512_set4_epi32(int d, int c, int b, int a) { return _mm512_set_epi32(d, c, b, a, d, c, b, a, d, c, b, a, d, c, b, a); }
 inline __m512i _mm512_set4_epi64(long long d, long long c, long long b, long long a) { return _mm512_set_epi64(d, c, b, a, d, c, b, a); }
+inline __m512i _mm512_setr4_epi32(int a, int b, int c, int d) { return _mm512_set4_epi32(d, c, b, a); }
+inline __m512i _mm512_setr4_epi64(long long a, long long b, long long c, long long d) { return _mm512_set4_epi64(d, c, b, a); }
 __FTL_ZBM(and_si512, 0xDB) __FTL_ZBM(and_epi32, 0xDB) __FTL_ZBM(and_epi64, 0xDB | __FTL_W) __FTL_ZBM(andnot_si512, 0xDF) __FTL_ZBM(andnot_epi32, 0xDF)
 __FTL_ZBM(andnot_epi64, 0xDF | __FTL_W) __FTL_ZBM(or_si512, 0xEB) __FTL_ZBM(or_epi32, 0xEB) __FTL_ZBM(or_epi64, 0xEB | __FTL_W) __FTL_ZBM(xor_si512, 0xEF)
 __FTL_ZBM(xor_epi32, 0xEF) __FTL_ZBM(xor_epi64, 0xEF | __FTL_W)
@@ -1346,20 +1350,23 @@ __FTL_VLG(i32, epi32, __m128i, __m128i, __m256i, __m256i, __FTL_E38(0x90)) __FTL
 __FTL_VLG(i32, ps, __m128, __m128i, __m256, __m256i, __FTL_E38(0x92)) __FTL_VLG(i64, ps, __m128, __m128i, __m128, __m256i, __FTL_E38(0x93))
 __FTL_VLG(i32, epi64, __m128i, __m128i, __m256i, __m128i, __FTL_E38(0x90) | __FTL_W) __FTL_VLG(i64, epi64, __m128i, __m128i, __m256i, __m256i, __FTL_E38(0x91) | __FTL_W)
 __FTL_VLG(i32, pd, __m128d, __m128i, __m256d, __m128i, __FTL_E38(0x92) | __FTL_W) __FTL_VLG(i64, pd, __m128d, __m128i, __m256d, __m256i, __FTL_E38(0x93) | __FTL_W)
-#define __ftl_pcmpistri(__ftl_N, __ftl_a_arg, __ftl_b_arg) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); int r; __asm__("pcmpistri %3, %2, %1" : "=c"(r) : "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc"); r; })
-#define __ftl_pcmpistrm(__ftl_N, __ftl_a_arg, __ftl_b_arg) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); __m128i r; __asm__("pcmpistrm %3, %2, %1" : "=Yz"(r) : "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc"); r; })
-#define __ftl_pcmpistra(__ftl_N, __ftl_a_arg, __ftl_b_arg) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); unsigned char r; __asm__("pcmpistri %3, %2, %1" : "=@cca"(r) : "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc", "rcx"); (int)r; })
-#define __ftl_pcmpistrc(__ftl_N, __ftl_a_arg, __ftl_b_arg) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); unsigned char r; __asm__("pcmpistri %3, %2, %1" : "=@ccc"(r) : "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc", "rcx"); (int)r; })
-#define __ftl_pcmpistro(__ftl_N, __ftl_a_arg, __ftl_b_arg) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); unsigned char r; __asm__("pcmpistri %3, %2, %1" : "=@cco"(r) : "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc", "rcx"); (int)r; })
-#define __ftl_pcmpistrs(__ftl_N, __ftl_a_arg, __ftl_b_arg) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); unsigned char r; __asm__("pcmpistri %3, %2, %1" : "=@ccs"(r) : "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc", "rcx"); (int)r; })
-#define __ftl_pcmpistrz(__ftl_N, __ftl_a_arg, __ftl_b_arg) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); unsigned char r; __asm__("pcmpistri %3, %2, %1" : "=@ccz"(r) : "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc", "rcx"); (int)r; })
-#define __ftl_pcmpestri(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); int r; __asm__("pcmpestri %5, %4, %3" : "=c"(r) : "a"((int)(__ftl_la)), "d"((int)(__ftl_lb)), "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc"); r; })
-#define __ftl_pcmpestrm(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); __m128i r; __asm__("pcmpestrm %5, %4, %3" : "=Yz"(r) : "a"((int)(__ftl_la)), "d"((int)(__ftl_lb)), "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc"); r; })
-#define __ftl_pcmpestra(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); unsigned char r; __asm__("pcmpestri %5, %4, %3" : "=@cca"(r) : "a"((int)(__ftl_la)), "d"((int)(__ftl_lb)), "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc", "rcx"); (int)r; })
-#define __ftl_pcmpestrc(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); unsigned char r; __asm__("pcmpestri %5, %4, %3" : "=@ccc"(r) : "a"((int)(__ftl_la)), "d"((int)(__ftl_lb)), "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc", "rcx"); (int)r; })
-#define __ftl_pcmpestro(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); unsigned char r; __asm__("pcmpestri %5, %4, %3" : "=@cco"(r) : "a"((int)(__ftl_la)), "d"((int)(__ftl_lb)), "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc", "rcx"); (int)r; })
-#define __ftl_pcmpestrs(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); unsigned char r; __asm__("pcmpestri %5, %4, %3" : "=@ccs"(r) : "a"((int)(__ftl_la)), "d"((int)(__ftl_lb)), "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc", "rcx"); (int)r; })
-#define __ftl_pcmpestrz(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); unsigned char r; __asm__("pcmpestri %5, %4, %3" : "=@ccz"(r) : "a"((int)(__ftl_la)), "d"((int)(__ftl_lb)), "x"(__ftl_a_), "x"(__ftl_b_), "i"((__ftl_N) & 255) : "cc", "rcx"); (int)r; })
+#define __FTL_STR(op, n, cc) (__FTL_E3A(op) | __FTL_EIMM((n)) | (1L << 50) | ((long)(cc) << 51))
+#define __ftl_pcmpistr_(op, cc, __ftl_N, __ftl_a_arg, __ftl_b_arg) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); (int)__builtin_ftl_vstr(__FTL_STR(op, (__ftl_N), cc), 0, &__ftl_a_, &__ftl_b_, 0, 0); })
+#define __ftl_pcmpestr_(op, cc, __ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); (int)__builtin_ftl_vstr(__FTL_STR(op, (__ftl_N), cc), 0, &__ftl_a_, &__ftl_b_, (int)(__ftl_la), (int)(__ftl_lb)); })
+#define __ftl_pcmpistri(__ftl_N, __ftl_a_arg, __ftl_b_arg) __ftl_pcmpistr_(0x63, 0, __ftl_N, __ftl_a_arg, __ftl_b_arg)
+#define __ftl_pcmpistrm(__ftl_N, __ftl_a_arg, __ftl_b_arg) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); __m128i r; __builtin_ftl_vstr(__FTL_STR(0x62, (__ftl_N), 0), &r, &__ftl_a_, &__ftl_b_, 0, 0); r; })
+#define __ftl_pcmpistra(__ftl_N, __ftl_a_arg, __ftl_b_arg) __ftl_pcmpistr_(0x63, 8, __ftl_N, __ftl_a_arg, __ftl_b_arg)
+#define __ftl_pcmpistrc(__ftl_N, __ftl_a_arg, __ftl_b_arg) __ftl_pcmpistr_(0x63, 3, __ftl_N, __ftl_a_arg, __ftl_b_arg)
+#define __ftl_pcmpistro(__ftl_N, __ftl_a_arg, __ftl_b_arg) __ftl_pcmpistr_(0x63, 1, __ftl_N, __ftl_a_arg, __ftl_b_arg)
+#define __ftl_pcmpistrs(__ftl_N, __ftl_a_arg, __ftl_b_arg) __ftl_pcmpistr_(0x63, 9, __ftl_N, __ftl_a_arg, __ftl_b_arg)
+#define __ftl_pcmpistrz(__ftl_N, __ftl_a_arg, __ftl_b_arg) __ftl_pcmpistr_(0x63, 5, __ftl_N, __ftl_a_arg, __ftl_b_arg)
+#define __ftl_pcmpestri(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) __ftl_pcmpestr_(0x61, 0, __ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb)
+#define __ftl_pcmpestrm(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) ({ __m128i __ftl_a_ = (__ftl_a_arg); __m128i __ftl_b_ = (__ftl_b_arg); __m128i r; __builtin_ftl_vstr(__FTL_STR(0x60, (__ftl_N), 0), &r, &__ftl_a_, &__ftl_b_, (int)(__ftl_la), (int)(__ftl_lb)); r; })
+#define __ftl_pcmpestra(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) __ftl_pcmpestr_(0x61, 8, __ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb)
+#define __ftl_pcmpestrc(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) __ftl_pcmpestr_(0x61, 3, __ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb)
+#define __ftl_pcmpestro(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) __ftl_pcmpestr_(0x61, 1, __ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb)
+#define __ftl_pcmpestrs(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) __ftl_pcmpestr_(0x61, 9, __ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb)
+#define __ftl_pcmpestrz(__ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb) __ftl_pcmpestr_(0x61, 5, __ftl_N, __ftl_a_arg, __ftl_la, __ftl_b_arg, __ftl_lb)
 inline __m512i _mm512_maskz_load_epi32(__mmask16 k, const void* p) { return _mm512_maskz_loadu_epi32(k, p); }
 inline __m512i _mm512_mask_load_epi32(__m512i s, __mmask16 k, const void* p) { return _mm512_mask_loadu_epi32(s, k, p); }
 inline void _mm512_mask_store_epi32(void* p, __mmask16 k, __m512i a) { _mm512_mask_storeu_epi32(p, k, a); }
@@ -1445,6 +1452,22 @@ inline __m64 _mm_set1_pi16(short a) { return _mm_setr_pi16(a, a, a, a); }
 inline __m64 _mm_setr_pi8(char a, char b, char c, char d, char e, char f, char g, char h) { char r[8] = {a, b, c, d, e, f, g, h}; __m64 m; __builtin_memcpy(&m, r, 8); return m; }
 inline __m64 _mm_set_pi8(char h, char g, char f, char e, char d, char c, char b, char a) { return _mm_setr_pi8(a, b, c, d, e, f, g, h); }
 inline __m64 _mm_set1_pi8(char a) { return _mm_setr_pi8(a, a, a, a, a, a, a, a); }
+#define __FTLG_M64C(op, t) inline __m64 _mm_##op##_##t(__m64 a, __m64 c) { unsigned long long n = (unsigned long long)c.__ftl_m; return _mm_##op##i_##t(a, n > 64 ? 64 : (int)n); }
+__FTLG_M64C(sll, pi16) __FTLG_M64C(sll, pi32) __FTLG_M64C(sll, si64) __FTLG_M64C(srl, pi16) __FTLG_M64C(srl, pi32)
+__FTLG_M64C(srl, si64) __FTLG_M64C(sra, pi16) __FTLG_M64C(sra, pi32)
+inline int _m_to_int(__m64 a) { return _mm_cvtsi64_si32(a); }
+inline __m64 _mm_cvtps_pi32(__m128 a) { float f[4]; __builtin_memcpy(f, &a, 16); return _mm_setr_pi32(_mm_cvtss_si32(a), _mm_cvtss_si32(_mm_set_ss(f[1]))); }
+inline __m64 _mm_cvttps_pi32(__m128 a) { float f[4]; __builtin_memcpy(f, &a, 16); return _mm_setr_pi32(_mm_cvttss_si32(a), _mm_cvttss_si32(_mm_set_ss(f[1]))); }
+inline __m128 _mm_cvtpi32_ps(__m128 a, __m64 b) { float f[4]; int x[2]; __builtin_memcpy(f, &a, 16); __builtin_memcpy(x, &b, 8); f[0] = (float)x[0], f[1] = (float)x[1]; __builtin_memcpy(&a, f, 16); return a; }
+inline __m128 _mm_cvtpi32x2_ps(__m64 a, __m64 b) { int x[4]; __builtin_memcpy(x, &a, 8); __builtin_memcpy(x + 2, &b, 8); return _mm_setr_ps((float)x[0], (float)x[1], (float)x[2], (float)x[3]); }
+#define __FTLG_M64CVT(name, T) inline __m128 name(__m64 a) { T x[8 / sizeof(T)]; __builtin_memcpy(x, &a, 8); return _mm_setr_ps((float)x[0], (float)x[1], (float)x[2], (float)x[3]); }
+__FTLG_M64CVT(_mm_cvtpi16_ps, short) __FTLG_M64CVT(_mm_cvtpu16_ps, unsigned short) __FTLG_M64CVT(_mm_cvtpi8_ps, signed char)
+__FTLG_M64CVT(_mm_cvtpu8_ps, unsigned char)
+inline __m64 _mm_cvtps_pi16(__m128 a) { float f[4]; __builtin_memcpy(f, &a, 16); return _mm_packs_pi32(_mm_cvtps_pi32(a), _mm_cvtps_pi32(_mm_setr_ps(f[2], f[3], 0, 0))); }
+inline __m64 _mm_cvtps_pi8(__m128 a) { return _mm_packs_pi16(_mm_cvtps_pi16(a), _mm_setzero_si64()); }
+inline __m64 _mm_cvt_ps2pi(__m128 a) { return _mm_cvtps_pi32(a); }
+inline __m64 _mm_cvtt_ps2pi(__m128 a) { return _mm_cvttps_pi32(a); }
+inline __m128 _mm_cvt_pi2ps(__m128 a, __m64 b) { return _mm_cvtpi32_ps(a, b); }
 inline void _mm_empty() {}
 inline __m64 _mm_movepi64_pi64(__m128i a) { return _mm_cvtsi64_m64(_mm_cvtsi128_si64(a)); }
 inline __m128i _mm_movpi64_epi64(__m64 a) { return _mm_cvtsi64_si128(a.__ftl_m); }
@@ -1460,6 +1483,10 @@ inline __m512 _mm512_setr_ps(float e0, float e1, float e2, float e3, float e4, f
 inline __m512 _mm512_set_ps(float e15, float e14, float e13, float e12, float e11, float e10, float e9, float e8, float e7, float e6, float e5, float e4, float e3, float e2, float e1, float e0) { return _mm512_setr_ps(e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15); }
 inline __m512d _mm512_setr_pd(double e0, double e1, double e2, double e3, double e4, double e5, double e6, double e7) { double x[8] = {e0, e1, e2, e3, e4, e5, e6, e7}; __m512d r; __builtin_memcpy(&r, x, 64); return r; }
 inline __m512d _mm512_set_pd(double e7, double e6, double e5, double e4, double e3, double e2, double e1, double e0) { return _mm512_setr_pd(e0, e1, e2, e3, e4, e5, e6, e7); }
+inline __m512 _mm512_set4_ps(float d, float c, float b, float a) { return _mm512_setr_ps(a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d); }
+inline __m512 _mm512_setr4_ps(float a, float b, float c, float d) { return _mm512_set4_ps(d, c, b, a); }
+inline __m512d _mm512_set4_pd(double d, double c, double b, double a) { return _mm512_setr_pd(a, b, c, d, a, b, c, d); }
+inline __m512d _mm512_setr4_pd(double a, double b, double c, double d) { return _mm512_set4_pd(d, c, b, a); }
 #define __FTL_ZCVTF(name, rt, at, flags, enc)                                                                   \
   inline rt name(at a) { rt r; __builtin_ftl_vopk(__FTL_EV | __FTL_L512 | (flags) | __FTL_EUN | (enc), &r, &a, &a, &a, 0, &r); return r; }
 __FTL_ZCVTF(_mm512_cvtps_epi64, __m512i, __m256, __FTL_D512 | __FTL_X256, 0x7B) __FTL_ZCVTF(_mm512_cvtps_epu64, __m512i, __m256, __FTL_D512 | __FTL_X256, 0x79)
@@ -1535,6 +1562,14 @@ inline float _mm_cvtsbh_ss(__bf16 a) { return a; }
   inline void _mm512_stream_##f(T* p, V a) { __builtin_memcpy(p, &a, 64); }
 __FTLG_ZF(ps, __m512, float, __mmask16, 16, __FTL_NP, 0, _mm512_castsi512_ps(_mm512_set1_epi32(0x7fffffff)))
 __FTLG_ZF(pd, __m512d, double, __mmask8, 8, 0, __FTL_W, _mm512_castsi512_pd(_mm512_set1_epi64(0x7fffffffffffffffLL)))
+#define __FTLG_VLFU(P, V, L, op, enc)                                                                         \
+  inline V P##_##op(V a) { V r; __builtin_ftl_vopk((L) | __FTL_EUN | (enc), &r, &a, &a, &a, 0, &r); return r; } \
+  inline V P##_mask_##op(V s, __mmask8 k, V a) { V r; __builtin_ftl_vopk((L) | __FTL_EUN | __FTL_KM | (enc), &r, &a, &a, &a, k, &s); return r; } \
+  inline V P##_maskz_##op(__mmask8 k, V a) { V r; __builtin_ftl_vopk((L) | __FTL_EUN | __FTL_KM | __FTL_KZ | (enc), &r, &a, &a, &a, k, &r); return r; }
+#define __FTLG_VLF14(op, e)                                                                                   \
+  __FTLG_VLFU(_mm256, __m256, __FTL_VL256, op##_ps, __FTL_E38(e)) __FTLG_VLFU(_mm, __m128, __FTL_EV, op##_ps, __FTL_E38(e)) \
+  __FTLG_VLFU(_mm256, __m256d, __FTL_VL256, op##_pd, __FTL_W | __FTL_E38(e)) __FTLG_VLFU(_mm, __m128d, __FTL_EV, op##_pd, __FTL_W | __FTL_E38(e))
+__FTLG_VLF14(rcp14, 0x4C) __FTLG_VLF14(rsqrt14, 0x4E)
 #define __FTLG_ZRPS(op, v256, v128, last)                                                                     \
   inline float _mm512_reduce_##op##_ps(__m512 a) {                                                            \
     __m512i b = _mm512_castps_si512(a);                                                                       \
@@ -1594,6 +1629,8 @@ __FTL_ZCVTF(_mm512_cvtepu32_pd, __m512d, __m256i, __FTL_D512 | __FTL_X256 | __FT
 __FTLX_FCAST(ps, __m512, __m256, __m128) __FTLX_FCAST(pd, __m512d, __m256d, __m128d)
 inline __m512 _mm512_undefined_ps() { return _mm512_setzero_ps(); }
 inline __m512d _mm512_undefined_pd() { return _mm512_setzero_pd(); }
+inline __m512 _mm512_setzero() { return _mm512_setzero_ps(); }
+inline __m512 _mm512_undefined() { return _mm512_setzero_ps(); }
 #define __FTLX_FMLS(V, M, f, enc)                                                                               \
   __FTL_MLS(_mm512, V, __FTL_Z, f, M, enc)                                                                     \
   inline V _mm512_mask_loadu_##f(V s, M k, const void* p) { return _mm512_mask_mov_##f(s, k, _mm512_maskz_loadu_##f(k, p)); }
@@ -1690,4 +1727,111 @@ inline __mmask8 _mm_cmp_ps_mask(__m128 a, __m128 b, int p) {
   int k = 0; for (int i = 0; i < 4; i++) k |= __ftl_cmp_pred(x[i], y[i], p) << i;
   return (__mmask8)k;
 }
+#define __FTL_UP(...) __VA_ARGS__
+#define __FTLV_K(R, Q, P, M, op, T, PS, AS) inline R P##_mask_##op(R w, M k, __FTL_UP PS) { return Q##_mask_mov_##T(w, k, P##_##op AS); }
+#define __FTLV_Z(R, Q, P, M, op, T, PS, AS) inline R P##_maskz_##op(M k, __FTL_UP PS) { return Q##_maskz_mov_##T(k, P##_##op AS); }
+#define __FTLV_KZ(R, Q, P, M, op, T, PS, AS) __FTLV_K(R, Q, P, M, op, T, PS, AS) __FTLV_Z(R, Q, P, M, op, T, PS, AS)
+#define __FTLX_VLMOV(P, B, V, f, w)                                                                             \
+  inline V P##_mask_mov_##f(V s, __mmask8 k, V a) { return P##_castsi##B##_##f(P##_mask_mov_epi##w(P##_cast##f##_si##B(s), k, P##_cast##f##_si##B(a))); } \
+  inline V P##_maskz_mov_##f(__mmask8 k, V a) { return P##_castsi##B##_##f(P##_maskz_mov_epi##w(k, P##_cast##f##_si##B(a))); }
+#define __FTLX_VLMLS(P, B, V, f, w)                                                                             \
+  inline V P##_maskz_loadu_##f(__mmask8 k, const void* p) { return P##_castsi##B##_##f(P##_maskz_loadu_epi##w(k, p)); } \
+  inline V P##_mask_loadu_##f(V s, __mmask8 k, const void* p) { return P##_mask_mov_##f(s, k, P##_maskz_loadu_##f(k, p)); } \
+  inline void P##_mask_storeu_##f(void* p, __mmask8 k, V a) { P##_mask_storeu_epi##w(p, k, P##_cast##f##_si##B(a)); } \
+  inline V P##_maskz_load_##f(__mmask8 k, const void* p) { return P##_maskz_loadu_##f(k, p); }                  \
+  inline V P##_mask_load_##f(V s, __mmask8 k, const void* p) { return P##_mask_loadu_##f(s, k, p); }            \
+  inline void P##_mask_store_##f(void* p, __mmask8 k, V a) { P##_mask_storeu_##f(p, k, a); }
+#define __FTLX_VLMLI(P, V, w)                                                                                   \
+  inline V P##_maskz_load_epi##w(__mmask8 k, const void* p) { return P##_maskz_loadu_epi##w(k, p); }            \
+  inline V P##_mask_load_epi##w(V s, __mmask8 k, const void* p) { return P##_mask_loadu_epi##w(s, k, p); }      \
+  inline void P##_mask_store_epi##w(void* p, __mmask8 k, V a) { P##_mask_storeu_epi##w(p, k, a); }
+__FTLX_VLMOV(_mm, 128, __m128d, pd, 64) __FTLX_VLMOV(_mm256, 256, __m256d, pd, 64)
+__FTLG_MLD(_mm256, __m256i, 64, __mmask8) __FTLG_MLD(_mm, __m128i, 64, __mmask8)
+__FTLX_VLMLS(_mm, 128, __m128, ps, 32) __FTLX_VLMLS(_mm256, 256, __m256, ps, 32) __FTLX_VLMLS(_mm, 128, __m128d, pd, 64)
+__FTLX_VLMLS(_mm256, 256, __m256d, pd, 64) __FTLX_VLMLI(_mm, __m128i, 32) __FTLX_VLMLI(_mm, __m128i, 64)
+__FTLX_VLMLI(_mm256, __m256i, 32) __FTLX_VLMLI(_mm256, __m256i, 64)
+inline __m512d _mm512_maskz_load_pd(__mmask8 k, const void* p) { return _mm512_maskz_loadu_pd(k, p); }
+inline __m512d _mm512_mask_load_pd(__m512d s, __mmask8 k, const void* p) { return _mm512_mask_loadu_pd(s, k, p); }
+inline void _mm512_mask_store_pd(void* p, __mmask8 k, __m512d a) { _mm512_mask_storeu_pd(p, k, a); }
+#define __FTLV_B2(op, T, X, Y, MX, MY) __FTLV_KZ(X, _mm, _mm, MX, op, T, (X a, X b), (a, b)) __FTLV_KZ(Y, _mm256, _mm256, MY, op, T, (Y a, Y b), (a, b))
+#define __FTLV_U2(op, T, X, Y, MX, MY) __FTLV_KZ(X, _mm, _mm, MX, op, T, (X a), (a)) __FTLV_KZ(Y, _mm256, _mm256, MY, op, T, (Y a), (a))
+#define __FTLV_Bps(op) __FTLV_B2(op, ps, __m128, __m256, __mmask8, __mmask8)
+#define __FTLV_Bpd(op) __FTLV_B2(op, pd, __m128d, __m256d, __mmask8, __mmask8)
+#define __FTLV_Bepi8(op) __FTLV_B2(op, epi8, __m128i, __m256i, __mmask16, __mmask32)
+#define __FTLV_Bepi16(op) __FTLV_B2(op, epi16, __m128i, __m256i, __mmask8, __mmask16)
+#define __FTLV_Bepi32(op) __FTLV_B2(op, epi32, __m128i, __m256i, __mmask8, __mmask8)
+#define __FTLV_Bepi64(op) __FTLV_B2(op, epi64, __m128i, __m256i, __mmask8, __mmask8)
+#define __FTLV_Ups(op) __FTLV_U2(op, ps, __m128, __m256, __mmask8, __mmask8)
+#define __FTLV_Upd(op) __FTLV_U2(op, pd, __m128d, __m256d, __mmask8, __mmask8)
+#define __FTLV_Uepi8(op) __FTLV_U2(op, epi8, __m128i, __m256i, __mmask16, __mmask32)
+#define __FTLV_Uepi16(op) __FTLV_U2(op, epi16, __m128i, __m256i, __mmask8, __mmask16)
+#define __FTLV_Uepi32(op) __FTLV_U2(op, epi32, __m128i, __m256i, __mmask8, __mmask8)
+#define __FTLV_Uepi64(op) __FTLV_U2(op, epi64, __m128i, __m256i, __mmask8, __mmask8)
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, cvttps_epi32, epi32, (__m256 a), (a))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, cvttps_epi32, epi32, (__m128 a), (a))
+__FTLV_KZ(__m128i, _mm, _mm256, __mmask8, cvttpd_epi32, epi32, (__m256d a), (a))
+__FTLV_KZ(__m128i, _mm, _mm256, __mmask8, cvtpd_epi32, epi32, (__m256d a), (a))
+__FTLV_KZ(__m256d, _mm256, _mm256, __mmask8, cvtepi32_pd, pd, (__m128i a), (a))
+__FTLV_KZ(__m256, _mm256, _mm256, __mmask8, cvtepi32_ps, ps, (__m256i a), (a))
+__FTLV_KZ(__m128, _mm, _mm, __mmask8, cvtepi32_ps, ps, (__m128i a), (a))
+__FTLV_KZ(__m256d, _mm256, _mm256, __mmask8, cvtps_pd, pd, (__m128 a), (a))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, cvtepi16_epi32, epi32, (__m128i a), (a))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, cvtepi32_epi64, epi64, (__m128i x), (x))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, cvtepu16_epi32, epi32, (__m128i a), (a))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, cvtepu32_epi64, epi64, (__m128i x), (x))
+__FTLV_KZ(__m128, _mm, _mm256, __mmask8, cvtpd_ps, ps, (__m256d a), (a))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, cvtps_epi32, epi32, (__m256 a), (a))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, cvtps_epi32, epi32, (__m128 a), (a))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, cvtps_epu32, epi32, (__m256 a), (a))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, cvtps_epu32, epi32, (__m128 a), (a))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, sllv_epi32, epi32, (__m256i x, __m256i y), (x, y))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, sllv_epi32, epi32, (__m128i x, __m128i y), (x, y))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, sllv_epi64, epi64, (__m256i x, __m256i y), (x, y))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, sllv_epi64, epi64, (__m128i x, __m128i y), (x, y))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, srav_epi32, epi32, (__m256i x, __m256i y), (x, y))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, srav_epi32, epi32, (__m128i x, __m128i y), (x, y))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, srlv_epi32, epi32, (__m256i x, __m256i y), (x, y))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, srlv_epi32, epi32, (__m128i x, __m128i y), (x, y))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, srlv_epi64, epi64, (__m256i x, __m256i y), (x, y))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, srlv_epi64, epi64, (__m128i x, __m128i y), (x, y))
+__FTLV_KZ(__m256, _mm256, _mm256, __mmask8, cvtph_ps, ps, (__m128i a), (a))
+__FTLV_KZ(__m256d, _mm256, _mm256, __mmask8, permutevar_pd, pd, (__m256d a, __m256i c), (a, c))
+__FTLV_KZ(__m256, _mm256, _mm256, __mmask8, permutevar_ps, ps, (__m256 a, __m256i c), (a, c))
+__FTLV_KZ(__m128d, _mm, _mm, __mmask8, permutevar_pd, pd, (__m128d a, __m128i c), (a, c))
+__FTLV_KZ(__m128, _mm, _mm, __mmask8, permutevar_ps, ps, (__m128 a, __m128i c), (a, c))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, srli_epi32, epi32, (__m256i a, const unsigned int imm), (a, imm))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, srli_epi32, epi32, (__m128i a, const unsigned int imm), (a, imm))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, srli_epi64, epi64, (__m256i a, const unsigned int imm), (a, imm))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, srli_epi64, epi64, (__m128i a, const unsigned int imm), (a, imm))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, srai_epi32, epi32, (__m256i a, const unsigned int imm), (a, imm))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, srai_epi32, epi32, (__m128i a, const unsigned int imm), (a, imm))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, srai_epi64, epi64, (__m256i a, const unsigned int imm), (a, imm))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, srai_epi64, epi64, (__m128i a, const unsigned int imm), (a, imm))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, slli_epi32, epi32, (__m128i a, unsigned int b), (a, b))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, slli_epi64, epi64, (__m128i a, unsigned int b), (a, b))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, slli_epi32, epi32, (__m256i a, unsigned int b), (a, b))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, slli_epi64, epi64, (__m256i a, unsigned int b), (a, b))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask16, maddubs_epi16, epi16, (__m256i x, __m256i y), (x, y))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, maddubs_epi16, epi16, (__m128i x, __m128i y), (x, y))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask16, srli_epi16, epi16, (__m256i a, const int imm), (a, imm))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, srli_epi16, epi16, (__m128i a, const int imm), (a, imm))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask16, srai_epi16, epi16, (__m256i a, const unsigned int imm), (a, imm))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, srai_epi16, epi16, (__m128i a, const unsigned int imm), (a, imm))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask16, slli_epi16, epi16, (__m256i a, unsigned int b), (a, b))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, slli_epi16, epi16, (__m128i a, unsigned int b), (a, b))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask16, cvtepi8_epi16, epi16, (__m128i a), (a))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask16, cvtepu8_epi16, epi16, (__m128i a), (a))
+__FTLV_KZ(__m256i, _mm256, _mm256, __mmask8, cvtpd_epi64, epi64, (__m256d a), (a))
+__FTLV_KZ(__m128i, _mm, _mm, __mmask8, cvtpd_epi64, epi64, (__m128d a), (a))
+__FTLV_KZ(__m256d, _mm256, _mm256, __mmask8, cvtepi64_pd, pd, (__m256i a), (a))
+__FTLV_KZ(__m128d, _mm, _mm, __mmask8, cvtepi64_pd, pd, (__m128i a), (a))
+__FTLV_Bpd(add_pd) __FTLV_Bps(add_ps) __FTLV_Bpd(sub_pd) __FTLV_Bps(sub_ps) __FTLV_Uepi32(abs_epi32)
+__FTLV_Uepi64(abs_epi64) __FTLV_Upd(sqrt_pd) __FTLV_Ups(sqrt_ps) __FTLV_Bpd(max_pd) __FTLV_Bps(max_ps)
+__FTLV_KZ(__m256, _mm256, _mm256, __mmask8, mul_ps, ps, (__m256 a, __m256 b), (a, b))
+__FTLV_Bps(div_ps) __FTLV_Bpd(div_pd) __FTLV_Bpd(min_pd) __FTLV_Bps(min_ps) __FTLV_Bpd(mul_pd) __FTLV_Bepi32(madd_epi16)
+__FTLV_Bepi16(mulhi_epu16) __FTLV_Bepi16(mulhi_epi16) __FTLV_Bepi16(mullo_epi16) __FTLV_Bepi8(avg_epu8)
+__FTLV_Bepi16(avg_epu16) __FTLV_Bepi8(adds_epi8) __FTLV_Bepi16(adds_epi16) __FTLV_Bepi8(adds_epu8) __FTLV_Bepi16(adds_epu16)
+__FTLV_Bepi8(subs_epi8) __FTLV_Bepi16(subs_epi16) __FTLV_Bepi8(subs_epu8) __FTLV_Bepi16(subs_epu16) __FTLV_Uepi8(abs_epi8)
+__FTLV_Uepi16(abs_epi16) __FTLV_Bpd(andnot_pd) __FTLV_Bps(andnot_ps) __FTLV_Bpd(and_pd) __FTLV_Bps(and_ps)
+__FTLV_Bpd(xor_pd) __FTLV_Bps(xor_ps) __FTLV_Bpd(or_pd) __FTLV_Bps(or_ps)
 #endif

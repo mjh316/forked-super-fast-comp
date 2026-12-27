@@ -38,7 +38,7 @@ Expr* Parser::as_wide_string_var(Expr* e) const {
 
 void Parser::complete_static_array(Var* g, Expr*& init) {
     Type* t = complete_array(g->ty, init);
-    if (t != g->ty && t->size > g->ty->size) {
+    if (t != g->ty && (t->size > g->ty->size || (g->ty->count < 0 && t->count >= 0))) {
         g->ty = t;
         g->data.resize(t->size, 0);
     }
@@ -245,9 +245,11 @@ Expr* Parser::designated_element() {
         expect(Tok::RBrack);
     }
     if (is(Tok::Dot) || is(Tok::LBrack)) d->a = designated_element();
-    else if ((cxx() && field && is(Tok::LBrace)) || (idx && !is(Tok::Assign)))
+    else if ((cxx() && field && is(Tok::LBrace)) || (idx && !is(Tok::Assign))) {
+        bool brace = cxx() && field && is(Tok::LBrace);
         d->a = initializer();
-    else {
+        if (brace && d->a->kind == ExprKind::InitList) d->a->bit_offset = 1;
+    } else {
         expect(Tok::Assign);
         d->a = initializer();
     }
@@ -304,6 +306,7 @@ static Type* anon_at(const StructDef* sd, usize i) {
 
 void Parser::fill_aggregate(Type* ty, Expr* r, Vec<Expr*>& L, usize& li, bool braced, usize start, bool paren) {
     usize cur = start;
+    bool order_warned = false;
     usize n = ty->kind != TypeKind::Array ? ty->sd->fields.size() : ty->count < 0 ? SIZE_MAX : usize(ty->count);
     if (cxx() && braced && li == 0 && !L.empty())
         for (Expr* e : L)
@@ -326,6 +329,14 @@ void Parser::fill_aggregate(Type* ty, Expr* r, Vec<Expr*>& L, usize& li, bool br
             usize slot = desig_slot(ty, e);
             if (cxx() && sfinae_ && braced && slot < cur && ty->is_struct() && !ty->sd->is_union && !in_runtime())
                 sfinae_fail_ = true;
+            else if (cxx() && braced && slot < cur && !order_warned && ty->is_struct() && !ty->sd->is_union
+                     && !in_runtime() && slot < ty->sd->fields.size() && ty->sd->fields[slot].name) {
+                order_warned = true;
+                String cls = Types::display(ty);
+                warning(Warn::ReorderInitList, e->loc,
+                        "designator order for field '{}::{}' does not match declaration order in '{}'", cls,
+                        interner().name(ty->sd->fields[slot].name), cls);
+            }
             cur = slot + 1;
             continue;
         }
@@ -483,7 +494,9 @@ void Parser::apply_desig(Type* ty, Expr* r, Expr* d, Vec<Expr*>* L, usize* li) {
         Expr* top = (*L)[*li];
         (*L)[*li] = d->a;
         usize before = *li;
-        Expr* sub = mk(ExprKind::InitList, st, d->loc);
+        Expr* old = !cxx() && i < r->args().size() ? r->args()[i] : nullptr;
+        bool keep = old && old->kind == ExprKind::InitList && old->ty != void_type;
+        Expr* sub = keep ? old : mk(ExprKind::InitList, st, d->loc);
         fill_aggregate(st, sub, *L, *li, false);
         (*L)[before] = top;
         if (*li == before) fatal(d->a->loc, "too many initializers");

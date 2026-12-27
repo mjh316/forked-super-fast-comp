@@ -1800,6 +1800,130 @@ bool reload_unwritten(const Block* p, const Block* b) {
     }
     return true;
 }
+int reload_ext_width(Op op) {
+    return op == Op::ZExt8 || op == Op::SExt8 ? 8 : op == Op::ZExt16 || op == Op::SExt16 ? 16 : 0;
+}
+const Inst* reload_peel(const Inst* i, int need) {
+    for (int w; need && (w = reload_ext_width(i->op)) && w >= need;) i = i->ops[0];
+    return i;
+}
+struct ReloadTree {
+    const Block* b;
+    usize j;
+    const Inst* l;
+    const Inst* v;
+    int bits;
+    bool alike(const Inst* x, const Inst* y, int need, int depth) const {
+        if (x == l) return need && need <= bits && reload_peel(v, need) == reload_peel(y, need);
+        if (x->block != b || x->op == Op::Phi) {
+            const Inst* a = x->block == b ? x->ops[j] : x;
+            return same_value(a, y) || (need && same_value(reload_peel(a, need), reload_peel(y, need)));
+        }
+        if (depth > 3) return false;
+        if (need) y = reload_peel(y, need);
+        int wide = reload_ext_width(x->op);
+        if (wide && need && wide >= need) return alike(x->ops[0], y, need, depth + 1);
+        if (x->op != y->op || x->ty != y->ty || x->ops.size() != y->ops.size()) return false;
+        if (wide) return alike(x->ops[0], y->ops[0], wide, depth + 1);
+        Op op = x->op;
+        bool low = op == Op::Add || op == Op::Sub || op == Op::Mul || op == Op::And || op == Op::Or || op == Op::Xor
+            || op == Op::Shl;
+        if (need && !low) return false;
+        auto operands = [&](usize a, usize c) {
+            int n1 = op == Op::Shl ? 0 : need;
+            return x->ops.size() == 1 ? alike(x->ops[0], y->ops[0], need, depth + 1)
+                                      : alike(x->ops[0], y->ops[a], need, depth + 1) && alike(x->ops[1], y->ops[c], n1, depth + 1);
+        };
+        if (x->ops.size() > 2) return false;
+        return operands(0, 1) || (x->ops.size() == 2 && is_commutative(op) && operands(1, 0));
+    }
+};
+Inst* reload_loaded_bytes(const Inst* l, Block* p, const Block* b, usize j, bool& ext) {
+    for (int steps = 0; steps < 4 && p != b; ++steps) {
+        for (usize k = p->insts.size(); k-- > 0;) {
+            Inst* i = p->insts[k];
+            if (i->op == Op::Load && i->ty == l->ty && i->mem == l->mem && reload_same(l->ops[0], i->ops[0], b, j)) {
+                ext = i->mem_signed != l->mem_signed;
+                return i;
+            }
+            if (has_side_effects(i->op) && k + 1 != p->insts.size()) return nullptr;
+        }
+        if (p->preds.size() != 1) return nullptr;
+        p = p->preds[0];
+    }
+    return nullptr;
+}
+Inst* reload_computed(const Inst* x, Block* p, const ReloadTree& t) {
+    for (int steps = 0; steps < 4 && p != t.b; ++steps) {
+        for (usize k = p->insts.size(); k-- > 0;) {
+            Inst* i = p->insts[k];
+            if (i->op == x->op && t.alike(x, i, 0, 0)) return i;
+        }
+        if (p->preds.size() != 1) return nullptr;
+        p = p->preds[0];
+    }
+    return nullptr;
+}
+bool reload_phi_address(const Inst* l, const Block* b) {
+    const Inst* a = l->ops[0];
+    return a->block == b && (a->op == Op::Phi || (a->op == Op::Add && a->ops[0]->op == Op::Phi && a->ops[0]->block == b));
+}
+bool reload_reads(const Inst* x, const Block* b, const Vec<Inst*>& from, int depth = 0) {
+    for (const Inst* o : x->ops)
+        if (contains(from, o) || (o->block == b && o->op != Op::Phi && depth < 2 && reload_reads(o, b, from, depth + 1)))
+            return true;
+    return false;
+}
+bool reload_joined(Block* b) {
+    for (const Block* p : b->preds)
+        if (p == b) return false;
+    bool changed = false;
+    Vec<Inst*> vals, loads, from, raw;
+    for (usize k = 0; k < b->insts.size() && k < 12; ++k) {
+        Inst* l = b->insts[k];
+        if (l->op == Op::Phi) continue;
+        if (has_side_effects(l->op) || is_div(l->op)) break;
+        if (l->op != Op::Load || (l->ty != Ty::I32 && l->ty != Ty::I64) || (l->mem != Ty::I8 && l->mem != Ty::I16)
+            || !reload_phi_address(l, b))
+            continue;
+        loads.assign(b->preds.size(), nullptr);
+        bool all = true, ext = false;
+        for (usize j = 0; j < b->preds.size() && all; ++j) {
+            bool e = false;
+            all = (loads[j] = reload_loaded_bytes(l, b->preds[j], b, j, e)) != nullptr;
+            ext |= e;
+        }
+        if (!all) continue;
+        int bits = l->mem == Ty::I8 ? 8 : l->mem == Ty::I16 ? 16 : 0;
+        if (ext && !bits) continue;
+        from.assign(1, l);
+        raw.assign(ext ? 1 : 0, l);
+        if (!ext) {
+            join_fwd_make_phi(b, k, loads);
+            changed = true;
+        }
+        for (int round = 0; round < 2; ++round) {
+            usize had = from.size();
+            for (usize q = 0; q < b->insts.size() && q < 24; ++q) {
+                Inst* x = b->insts[q];
+                if (x->op == Op::Phi || !reload_arith(x->op) || !reload_reads(x, b, from)) continue;
+                if (ext && !reload_ext_width(x->op) && reload_reads(x, b, raw)) continue;
+                vals.assign(b->preds.size(), nullptr);
+                bool every = true;
+                for (usize j = 0; j < b->preds.size() && every; ++j)
+                    every = (vals[j] = reload_computed(x, b->preds[j], {b, j, ext ? l : nullptr, loads[j], bits}))
+                        != nullptr;
+                if (!every) continue;
+                join_fwd_make_phi(b, q, vals);
+                from.push_back(x);
+                changed = true;
+            }
+            if (from.size() == had) break;
+        }
+        if (!ext) k = 0;
+    }
+    return changed;
+}
 void reload_move(Inst* i, Block* s, Block* p) {
     Vec<Inst*> chain;
     reload_address_chain(i->ops[0], s, chain);
@@ -1811,7 +1935,7 @@ void reload_move(Inst* i, Block* s, Block* p) {
 }
 }
 
-bool phi_join_reloads(Function& f) {
+bool phi_join_reloads(Function& f, bool loops) {
     auto candidate = [](const Block* b) {
         if (b->preds.size() < 2 || b->preds.size() > 8) return false;
         const Inst* t = b->terminator();
@@ -1819,6 +1943,25 @@ bool phi_join_reloads(Function& f) {
         return c && c->block == b && is_int_compare(c->op) && c->ops.size() == 2
             && ((c->ops[0]->op == Op::Load && c->ops[0]->block == b) || (c->ops[1]->op == Op::Load && c->ops[1]->block == b));
     };
+    auto joined = [](const Block* b) {
+        if (b->preds.size() < 2 || b->preds.size() > 8 || b->insts[0]->op != Op::Phi || !loop_header(b))
+            return false;
+        for (usize k = 1; k < b->insts.size() && k < 16; ++k) {
+            const Inst* l = b->insts[k];
+            if (l->op == Op::Phi) continue;
+            if (has_side_effects(l->op)) return false;
+            if (l->op != Op::Load) continue;
+            const Inst* a = l->ops[0];
+            if (a->block == b && (a->op == Op::Phi || (a->op == Op::Add && a->ops[0]->op == Op::Phi && a->ops[0]->block == b)))
+                return true;
+        }
+        return false;
+    };
+    if (loops) {
+        compute_rpo(f);
+        for (Block* b : f.blocks)
+            if (joined(b)) reload_joined(b);
+    }
     if (none_of(f.blocks, candidate)) return false;
     bool changed = false, doms = false;
     compute_rpo(f);

@@ -22,8 +22,9 @@ forked-super-fast-comp -MD -MF dep.d main.c   # make dependencies (also -MMD -MT
 
 `-lm`, `-lpthread`, `-lstdc++` need nothing; any other library: add its sources.
 
-An object file (`-c`) and an archive of them hold the source text, absolute paths and the `-D` definitions:
-treat them as source. To share a program without its source, ship the linked executable.
+An object file (`-c`) and an archive of them hold the source text, absolute paths and the `-D` definitions: treat
+them as source; only `forked-super-fast-comp` can link them. To share a program without its source, ship the linked
+executable.
 
 ## Speed
 
@@ -80,4 +81,5 @@ forked-super-fast-comp upgrade                    # install the newest release (
 forked-super-fast-comp upgrade --check            # only say whether there is one
 ```
 
-`--force` reinstalls this version, or installs an older one.
+`forked-super-fast-comp upgrade <version>` installs that release, newer or older. `--force` reinstalls this version,
+or installs the latest release when it is older than this one.

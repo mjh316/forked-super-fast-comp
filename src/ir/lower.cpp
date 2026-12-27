@@ -89,6 +89,17 @@ static u32 vector_object_align(const Type* t, u64 isa = target_isa_bits, int dep
         return n == "__ftl_vy" && t->size % 32 == 0 ? 32 : 16;
     }
     if (!sd->vbases.empty() || sd->lib_base) return 0;
+    if (!sd->is_union && sd->fields.size() > 1 && sd->bases.empty()) {
+        u32 least = ~0u;
+        for (const Field& fd : sd->fields) {
+            const Type* p = fd.ty;
+            while (p && p->kind == TypeKind::Array) p = p->base;
+            u32 a = p && !fd.bit_width ? vector_object_align(p, isa, depth + 1) : 0;
+            if (!a || fd.offset % a) return 0;
+            least = std::min(least, a);
+        }
+        return least;
+    }
     u32 best = 0;
     auto part = [&](const Type* p, bool at_zero) {
         if (!at_zero) return false;
@@ -844,8 +855,8 @@ class Lowerer {
     }
 
     [[gnu::always_inline]] bool vol_lvalue(const Expr* e) const {
-        if (!prog_.volatile_seen) return false;
         if (vol_objs_) return obj_vol(e);
+        if (!prog_.volatile_seen) return false;
         while (e->kind == ExprKind::Member) e = e->a;
         if (e->kind != ExprKind::Deref) return false;
         const Expr* p = e->a;
@@ -924,6 +935,8 @@ class Lowerer {
                 const Expr* p = x->a->a->kind == ExprKind::AddrOf ? x->a->a : x->a->b;
                 if (p->kind != ExprKind::AddrOf || p->a->ty->kind != TypeKind::Array) return true;
                 x = p->a;
+            } else if (x->kind == ExprKind::Deref && x->a->kind == ExprKind::AddrOf) {
+                x = x->a->a;
             } else {
                 return true;
             }
@@ -1057,7 +1070,8 @@ class Lowerer {
             f->fnptr_table.assign(usize(top) + 1, func_of(src->fp_table[0].second));
             for (auto [id, t] : src->fp_table) f->fnptr_table[id] = func_of(t);
         }
-        vol_objs_ = prog_.has_volatile || src->vol_locals;
+        vol_objs_ = prog_.has_volatile || src->vol_locals
+            || (src->c_runtime && prog_.cxx && (src->rt_vol || prog_.rt_vol_global));
         f->user_body = src->user_def;
         tbaa_ = opts_.strict_aliasing && !src->c_runtime;
         vec_tbaa_ = opts_.strict_aliasing && src->c_runtime;
@@ -2131,7 +2145,9 @@ class Lowerer {
         if constexpr (!target_has_x86_vector_ops) {
             if (n == "__builtin_ftl_vop" || n == "__builtin_ftl_vop3" || n == "__builtin_ftl_vopk"
                 || n == "__builtin_ftl_vmload" || n == "__builtin_ftl_vmstore" || n == "__builtin_ftl_vmaskload"
-                || n == "__builtin_ftl_vmaskstore" || n == "__builtin_ftl_vtoint" || n == "__builtin_ftl_vgop")
+                || n == "__builtin_ftl_vmaskstore" || n == "__builtin_ftl_vtoint" || n == "__builtin_ftl_vgop"
+                || n == "__builtin_ftl_vtest"
+                || n == "__builtin_ftl_vstr")
                 fatal(e->loc, "'{}': x86 vector intrinsics are not available on {}", n,
                       target_name());
         }
@@ -2160,6 +2176,21 @@ class Lowerer {
             Ty rt = enc & vop_kdst ? Ty::I64 : enc & vop_d512 ? Ty::V512 : enc & vop_d256 ? Ty::V256 : Ty::V128;
             Inst* r = one ? emit(Op::VOp, rt, {x}) : z ? emit(Op::VOp, rt, {x, y, z}) : emit(Op::VOp, rt, {x, y});
             r->imm = enc;
+            vstore(d, r);
+            return d;
+        }
+        if (n == "__builtin_ftl_vstr" && e->cargs().size() == 6) {
+            i64 enc = constant(e->cargs()[0]);
+            Inst* d = value(e->cargs()[1]);
+            Inst* x = vload(value(e->cargs()[2]));
+            Inst* y = vload(value(e->cargs()[3]));
+            Inst* la = value(e->cargs()[4]);
+            Inst* lb = value(e->cargs()[5]);
+            bool mask = !(u8(enc) & 1) && !(enc >> vop_str_cc_shift & 31), lengths = u8(enc) < 0x62;
+            Ty rt = mask ? Ty::V128 : Ty::I64;
+            Inst* r = lengths ? emit(Op::VOp, rt, {x, y, la, lb}) : emit(Op::VOp, rt, {x, y});
+            r->imm = enc | vop_strcmp;
+            if (!mask) return r;
             vstore(d, r);
             return d;
         }
@@ -2279,6 +2310,15 @@ class Lowerer {
             vstore(d, r);
             return d;
         }
+        if (n == "__builtin_ftl_vtest" && e->cargs().size() == 3) {
+            i64 kind = constant(e->cargs()[0]);
+            if ((kind & 15) < i64(VToIntKind::PTestZ) || (kind & 15) > i64(VToIntKind::PTestNzc))
+                fatal(e->loc, "internal: '{}': bad kind", n);
+            Inst* a = vload(value(e->cargs()[1]), kind & 16);
+            Inst* r = emit(Op::VToInt, Ty::I32, {a, vload(value(e->cargs()[2]), kind & 16)});
+            r->imm = kind & 15;
+            return emit(Op::ZExt, Ty::I64, {r});
+        }
         if (n == "__builtin_ftl_vgop" && e->cargs().size() == 3) {
             i64 enc = constant(e->cargs()[0]);
             Inst* x = value(e->cargs()[1]);
@@ -2322,7 +2362,9 @@ class Lowerer {
             } else if (e->kind == ExprKind::LogNot) {
                 e = e->a;
                 sign = -sign;
-            } else if (e->kind == ExprKind::Ne && e->b->kind == ExprKind::Int && e->b->ival == 0) {
+            } else if ((e->kind == ExprKind::Ne || e->kind == ExprKind::Eq) && e->b->kind == ExprKind::Int
+                       && e->b->ival == 0) {
+                if (e->kind == ExprKind::Eq) sign = -sign;
                 e = e->a;
             } else {
                 break;
@@ -2381,6 +2423,10 @@ class Lowerer {
                 return;
             default: break;
         }
+        if (bool neg = false; Expr* x = expect_short_circuit_arg(e, neg)) {
+            neg ? cond(x, f, t) : cond(x, t, f);
+            return;
+        }
         if (Expr* u = unpredictable_arg(e)) {
             Block* from = cur_;
             usize first = f_->blocks.size();
@@ -2395,6 +2441,33 @@ class Lowerer {
         Inst* v = value(e);
         if (!is_compare(v->op)) v = zero_test(v);
         cond_br(v, t, f);
+    }
+    static Expr* peel_truth(Expr* e, bool& neg) {
+        for (;;) {
+            if (e->kind == ExprKind::Cast && e->a->ty->is_integer() && e->ty->is_integer() && !e->ty->bitw
+                && (e->ty->kind == TypeKind::Bool || e->ty->size >= e->a->ty->size))
+                e = e->a;
+            else if ((e->kind == ExprKind::Ne || e->kind == ExprKind::Eq) && e->b->kind == ExprKind::Int
+                     && e->b->ival == 0)
+                neg ^= e->kind == ExprKind::Eq, e = e->a;
+            else if (e->kind == ExprKind::LogNot) e = e->a, neg = !neg;
+            else return e;
+        }
+    }
+    Expr* expect_short_circuit_arg(Expr* e, bool& neg) {
+        bool n = false;
+        Expr* c = peel_truth(e, n);
+        if (c->kind != ExprKind::Call || !c->fn || !c->fn->runtime || c->cargs().size() < 2) return nullptr;
+        StringView name = interner().name(c->fn->name);
+        if (name != "__builtin_expect" && name != "__builtin_expect_with_probability") return nullptr;
+        for (usize k = 1; k < c->cargs().size(); ++k) {
+            const Expr* a = c->cargs()[k];
+            while (a->kind == ExprKind::Cast) a = a->a;
+            if (a->kind != ExprKind::Int && a->kind != ExprKind::Float) return nullptr;
+        }
+        Expr* x = peel_truth(c->cargs()[0], n);
+        if (x->kind != ExprKind::LogAnd && x->kind != ExprKind::LogOr) return nullptr;
+        return neg = n, x;
     }
     static Expr* unpredictable_arg(Expr* e) {
         for (;;) {

@@ -51,6 +51,29 @@ String Parser::member_ptr_text(const TArg& a) const {
 String Parser::targ_value_text(const TArg& a, Type* vt, usize tp, String* type) const {
     bool is_auto = tp && toks_[tp].kind == Tok::KwAuto;
     String ty = is_auto ? "auto" : vt ? Types::gxx_display(vt) : "int", val = std::to_string(a.value);
+    auto subobject_text = [&]() -> String {
+        if (a.ref || !a.obj || a.obj->relocs.size() != 1 || !a.obj->relocs[0].target) return {};
+        const Var::Reloc& rl = a.obj->relocs[0];
+        Type* pt = vt && vt->is_ptr() ? vt : a.obj->ty && a.obj->ty->is_ptr() ? a.obj->ty : nullptr;
+        if (!pt || rl.addend < 0) return {};
+        Type *want = Types::unqual(pt->base), *t = Types::unqual(rl.target->ty);
+        if (same_type(t, want)) return {};
+        String path(interner().name(rl.target->name));
+        u64 off = u64(rl.addend);
+        while (t->is_struct() && t->sd) {
+            const Field* hit = nullptr;
+            for (const Field& fd : t->sd->fields)
+                if (fd.name && !fd.bit_width && fd.offset <= off && off < fd.offset + fd.ty->size) {
+                    hit = &fd;
+                    break;
+                }
+            if (!hit) return {};
+            path += "." + Types::gxx_display(t) + "::" + String(interner().name(hit->name));
+            off -= hit->offset, t = Types::unqual(hit->ty);
+            if (off == 0 && same_type(t, want)) return "(& " + path + ")";
+        }
+        return {};
+    };
     if (vt && vt->is_enum && !a.vph && !a.obj && !a.fn) {
         if (tp && toks_[tp].kind == Tok::Ident && toks_[tp + 1].kind != Tok::ColonColon)
             ty = interner().name(toks_[tp].sym);
@@ -95,6 +118,8 @@ String Parser::targ_value_text(const TArg& a, Type* vt, usize tp, String* type) 
         if (!is_auto) ty = Types::gxx_display(ft);
     } else if (a.fn) {
         val = interner().name(a.fn->name);
+    } else if (String sub = subobject_text(); !sub.empty()) {
+        val = sub;
     } else if (!a.ref && a.obj && a.obj->relocs.size() == 1 && a.obj->relocs[0].target && !a.obj->relocs[0].addend) {
         val = "(& " + String(interner().name(a.obj->relocs[0].target->name)) + ")";
     } else if (vt && vt->nullp) {

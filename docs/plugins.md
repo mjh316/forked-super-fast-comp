@@ -21,8 +21,8 @@ twice: the first build records the precompiled runtime code that the second one 
 [build from source](build.md). Set `FORKED_SUPER_FAST_COMP` to build with a `forked-super-fast-comp` that is not on
 the `PATH`.
 
-`plugins/forked_super_fast_comp_plugins.inc` lists the plugins to build in. The script writes it with all five when
-it is missing: leave some out, or add your own, and run the script again.
+`plugins/forked_super_fast_comp_plugins.inc` lists the plugins to build in. The script writes it with all five
+(json, csv, toml, sql, re) when it is missing: leave some out, or add your own, and run the script again.
 
 ## data: JSON, CSV and TOML
 

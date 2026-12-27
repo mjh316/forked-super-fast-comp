@@ -113,7 +113,7 @@ double fmod(double x, double y) {
   }
   return __ftl_fmod_bits(x, y);
 }
-static double __ftl_fmod_bits(double x, double y) {
+__attribute__((noinline)) static double __ftl_fmod_bits(double x, double y) {
   unsigned long xb = *(unsigned long*)&x, yb = *(unsigned long*)&y;
   unsigned long neg = xb & 0x8000000000000000UL, inf = 0x7ff0000000000000UL;
   unsigned long ax = xb ^ neg, ay = yb & 0x7fffffffffffffffUL;

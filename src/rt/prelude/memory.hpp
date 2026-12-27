@@ -162,12 +162,12 @@ class unique_ptr {
   }
   unique_ptr(unique_ptr&& o) noexcept : __p(o.__p), __d(static_cast<D&&>(o.__d)) { o.__p = pointer(); }
   template <class U, class E> requires(!is_same_v<unique_ptr<U, E>, unique_ptr> && __ftl_ud_conv<unique_ptr<U, E>, Tp, D>)
-  unique_ptr(unique_ptr<U, E>&& o) noexcept : __p(o.__p), __d(static_cast<E&&>(o.__d)) { o.__p = typename unique_ptr<U, E>::pointer(); }
+  unique_ptr(unique_ptr<U, E>&& o) noexcept : __p(o.__p), __d(static_cast<E&&>(o.get_deleter())) { o.__p = typename unique_ptr<U, E>::pointer(); }
   template <class U, class E> requires(!is_same_v<unique_ptr<U, E>, unique_ptr> && __ftl_ud_conv<unique_ptr<U, E>, Tp, D>
                                        && (is_reference_v<D> ? false : is_assignable_v<D&, E&&>))
   unique_ptr& operator=(unique_ptr<U, E>&& o) noexcept {
     reset(o.release());
-    __d = static_cast<E&&>(o.__d);
+    __d = static_cast<E&&>(o.get_deleter());
     return *this;
   }
   ~unique_ptr() {

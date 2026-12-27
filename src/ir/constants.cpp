@@ -68,6 +68,43 @@ i32 pool_constant(Module& m, const u8* bytes, u32 size) {
     return idx;
 }
 
+template <class F> static bool shift_count_immediates(Function& f, F count_of) {
+    bool shifts = false;
+    for (Inst* i : insts_of(f)) {
+        if (i->op != Op::VOp || i->ops.size() != 2) continue;
+        i64 enc = i->imm, keep = vop_l256 | vop_d256 | vop_x256 | vop_vex;
+        if (enc & vop_evex) keep = vop_evex | vop_w | vop_l256 | vop_d256 | vop_x256 | vop_l512 | vop_d512 | vop_x512;
+        if (enc & ~(0xFF | keep)) continue;
+        int op = int(enc & 0xFF), lane = op & 15, kind = op >> 4;
+        if (lane < 1 || lane > 3 || (kind != 0xD && kind != 0xE && kind != 0xF) || (kind == 0xE && lane == 3))
+            continue;
+        u64 count = 0;
+        if (!count_of(i->ops[1], count)) continue;
+        i64 ext = kind == 0xD ? 2 : kind == 0xE ? 4 : 6;
+        i->imm = (0x70 + lane) | vop_ext_form | ext << vop_ext_shift | vop_has_imm
+            | i64(count > 255 ? 255 : count) << vop_imm_shift | (enc & keep);
+        truncate_operands(i, 1);
+        shifts = true;
+    }
+    return shifts;
+}
+
+bool vector_shift_immediates(const Module& m, Function& f) {
+    return shift_count_immediates(f, [&](const Inst* c, u64& count) {
+        if (c->op == Op::VConst) {
+            std::memcpy(&count, vconst_bytes(m, f, c), 8);
+            return true;
+        }
+        if (c->op != Op::Splat || !c->ops[0]->is_const()) return false;
+        u64 v = u64(c->ops[0]->imm);
+        if (c->mem == Ty::I64) count = v;
+        else if (c->mem == Ty::I32 && c->imm == splat_low_zero) count = u32(v);
+        else if (c->mem == Ty::I32 && c->imm == 0) count = u32(v) | u64(u32(v)) << 32;
+        else return false;
+        return true;
+    });
+}
+
 bool fold_vector_constants(const Module& m, Function& f) {
     usize n = usize(f.next_id);
     Vec<i32> known(n, -1);
@@ -119,26 +156,11 @@ bool fold_vector_constants(const Module& m, Function& f) {
             bytes.insert(bytes.end(), out, out + size);
             found.push_back(i);
         }
-    bool shifts = false;
-    if (target_has_x86_vector_ops)
-        for (Inst* i : insts_of(f)) {
-            if (i->op != Op::VOp || i->ops.size() != 2 || usize(i->ops[1]->id) >= n
-                || known[i->ops[1]->id] < 0)
-                continue;
-            i64 enc = i->imm;
-            if (enc & ~(0xFF | vop_l256 | vop_d256 | vop_x256 | vop_vex)) continue;
-            int op = int(enc & 0xFF), lane = op & 15, kind = op >> 4;
-            if (lane < 1 || lane > 3 || (kind != 0xD && kind != 0xE && kind != 0xF) || (kind == 0xE && lane == 3))
-                continue;
-            u64 count = 0;
-            std::memcpy(&count, bytes.data() + known[i->ops[1]->id], 8);
-            i64 ext = kind == 0xD ? 2 : kind == 0xE ? 4 : 6;
-            i->imm = (0x70 + lane) | vop_ext_form | ext << vop_ext_shift | vop_has_imm
-                | i64(count > 255 ? 255 : count) << vop_imm_shift
-                | (enc & (vop_l256 | vop_d256 | vop_x256 | vop_vex));
-            truncate_operands(i, 1);
-            shifts = true;
-        }
+    bool shifts = target_has_x86_vector_ops && shift_count_immediates(f, [&](const Inst* c, u64& count) {
+        if (usize(c->id) >= n || known[c->id] < 0) return false;
+        std::memcpy(&count, bytes.data() + known[c->id], 8);
+        return true;
+    });
     if (found.empty()) return shifts;
     bool to_int = false;
     for (Block* b : f.blocks)

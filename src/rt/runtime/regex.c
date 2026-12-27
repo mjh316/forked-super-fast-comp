@@ -82,6 +82,7 @@ void __ftl_rx_free(void* prog) {
   }
   free(rx);
 }
+#define __FTL_RX_DEPTH 4096
 struct __ftl_rxp {
   const char* p;
   const char* e;
@@ -89,8 +90,9 @@ struct __ftl_rxp {
   int ngroups;
   struct __ftl_rx* rx;
   int needbt, nullloop;
+  int depth;
   int nopen;
-  int open[32];
+  int open[__FTL_RX_DEPTH];
 };
 static struct __ftl_rxnode* __ftl_rxn(int kind) {
   struct __ftl_rxnode* n = (struct __ftl_rxnode*)__ftl_rx_mem(sizeof(struct __ftl_rxnode));
@@ -275,6 +277,7 @@ static struct __ftl_rxnode* __ftl_rx_atom(struct __ftl_rxp* P) {
     case '$': return __ftl_rxn(RN_EOL);
     case '[': return __ftl_rx_class(P);
     case '(': {
+      if (P->depth == __FTL_RX_DEPTH) { P->err = 10; return 0; }
       struct __ftl_rxnode* g = __ftl_rxn(RN_GROUP);
       if (P->p + 1 < P->e && P->p[0] == '?') {
         if (P->p[1] == ':') {
@@ -290,10 +293,11 @@ static struct __ftl_rxnode* __ftl_rx_atom(struct __ftl_rxp* P) {
         }
       } else {
         g->cap = P->ngroups++;
-        if (P->nopen < 32) P->open[P->nopen] = g->cap;
-        P->nopen++;
+        P->open[P->nopen++] = g->cap;
       }
+      P->depth++;
       g->a = __ftl_rx_alt(P);
+      P->depth--;
       if (g->cap >= 0) P->nopen--;
       if (P->err) return 0;
       if (P->p >= P->e || *P->p != ')') { P->err = 6; return 0; }
@@ -313,6 +317,12 @@ static struct __ftl_rxnode* __ftl_rx_atom(struct __ftl_rxp* P) {
         return n;
       }
       if (k == 'B') { P->p++; return __ftl_rxn(RN_NWB); }
+      if (P->rx->posix && (k == '`' || k == '\'')) {
+        struct __ftl_rxnode* n = __ftl_rxn(k == '`' ? RN_BOL : RN_EOL);
+        n->c = 1;
+        P->p++;
+        return n;
+      }
       if (k >= '1' && k <= '9') {
         int v = 0;
         while (P->p < P->e && *P->p >= '0' && *P->p <= '9') {
@@ -320,7 +330,7 @@ static struct __ftl_rxnode* __ftl_rx_atom(struct __ftl_rxp* P) {
           if (v > 100000000) v = 100000000;
         }
         int bad = v >= P->ngroups;
-        for (int i = 0; i < P->nopen && i < 32; i++) bad |= P->open[i] == v;
+        for (int i = 0; i < P->nopen; i++) bad |= P->open[i] == v;
         if (bad) { P->err = 4; return 0; }
         struct __ftl_rxnode* n = __ftl_rxn(RN_BREF);
         n->c = v;
@@ -574,7 +584,7 @@ int __ftl_rx_compile(const char* pat, long len, int flags, void** out, int* ngro
   P.ngroups = 1;
   P.rx = rx;
   P.needbt = P.nullloop = 0;
-  P.nopen = 0;
+  P.nopen = P.depth = 0;
   struct __ftl_rxnode* root = __ftl_rx_alt(&P);
   if (!P.err && P.p < P.e) P.err = 6;
   if (P.err) {
@@ -633,10 +643,12 @@ static int __ftl_rx_assert(struct __ftl_rxm* M, int pc, const char* sp) {
   struct __ftl_rx* rx = M->rx;
   switch (rx->op[pc]) {
     case RX_BOL:
+      if (rx->x[pc]) return sp == M->base;
       if (sp == M->base && (M->mode & 8)) return 0;
       if (sp == M->base && !(M->mode & 128)) return 1;
       return rx->multiline && (sp[-1] == '\n' || (sp[-1] == '\r' && !(M->mode & 256)));
     case RX_EOL:
+      if (rx->x[pc]) return sp == M->end;
       if (sp == M->end) return !(M->mode & 16);
       return rx->multiline && (*sp == '\n' || (*sp == '\r' && !(M->mode & 256)));
     default: {
