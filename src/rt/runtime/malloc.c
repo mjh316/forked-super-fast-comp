@@ -818,6 +818,23 @@ __attribute__((noinline)) static void* __ftl_bt_page(unsigned long sv) {
   g[31] = g[61] = g[62] = g[63] = 0;
   return g;
 }
+#define __FTL_BT_SMALL 6
+static void* __ftl_bt_small(void* old, long cap) {
+  long n = old ? ((unsigned char*)old)[248] : 0;
+  char* g = __ftl_node_take(16 + cap * 8) - 240;
+  ((unsigned long*)g)[30] = 0;
+  ((unsigned long*)g)[31] = (unsigned long)(n | cap << 8);
+  for (long j = 0; j < n; j++) {
+    void* c = ((void**)g)[32 + j] = ((void**)old)[32 + j];
+    ((void**)c)[0] = g;
+  }
+  return g;
+}
+static void __ftl_bt_drop(void* g) {
+  long cap = ((unsigned char*)g)[249];
+  if (cap) __ftl_node_free((char*)g + 240, 16 + cap * 8);
+  else __ftl_node_free((char*)g, 512);
+}
 long __ftl_bt_index(void* g, void* c) {
   void** p = (void**)g + 32;
   long j = 0;
@@ -843,13 +860,13 @@ __attribute__((noinline)) void* __ftl_bt_inc(void* x, unsigned long* w) {
     *w = a | (i + 1) << 59;
     return g[32 + i];
   }
-  g = (void**)g[62];
+  g = (void**)g[30];
   if (!g) {
     *w = a;
     return 0;
   }
   *w = a | 1ul << 59;
-  __ftl_bt_prefetch(g, 62);
+  __ftl_bt_prefetch(g, 30);
   return g[32];
 }
 __attribute__((noinline)) void* __ftl_bt_dec(void* x, unsigned long* w) {
@@ -857,6 +874,7 @@ __attribute__((noinline)) void* __ftl_bt_dec(void* x, unsigned long* w) {
   unsigned long i = (*w >> 59) - 1;
   if (i >= ((unsigned char*)g)[248] || g[32 + i] != x) i = (unsigned long)__ftl_bt_index(g, x);
   if (!i) {
+    if (((unsigned char*)g)[249]) return 0;
     g = (void**)g[61];
     if (!g) return 0;
     i = ((unsigned char*)g)[248];
@@ -885,11 +903,11 @@ __attribute__((noinline)) static void __ftl_bt_put(void* h, void* g, long i, uns
     ((unsigned char*)g)[248] = (unsigned char)cut;
     ((unsigned char*)r)[248] = (unsigned char)(cap - cut);
     if (leaf) {
-      void* nx = ((void**)g)[62];
+      void* nx = ((void**)g)[30];
       ((void**)r)[61] = g;
-      ((void**)r)[62] = nx;
+      ((void**)r)[30] = nx;
       ((void**)(nx ? (char*)nx + 488 : (char*)h + 16))[0] = r;
-      ((void**)g)[62] = r;
+      ((void**)g)[30] = r;
     }
     if (i > cut || append) {
       g = r;
@@ -921,17 +939,54 @@ __attribute__((noinline)) static void __ftl_bt_put(void* h, void* g, long i, uns
   long j = __ftl_bt_index(P, l) + 1;
   __ftl_bt_put(h, P, j, ((unsigned long*)r)[0], r, 0, append && j == ((unsigned char*)P)[248], sv);
 }
-__attribute__((noinline)) void __ftl_bt_link(void* h, void* g, long i, void* nd, unsigned long key,
-                                              unsigned long sv) {
-  if (!g) {
-    g = __ftl_bt_page(sv);
-    ((void**)h)[0] = ((void**)h)[1] = ((void**)h)[2] = g;
+void __ftl_bt_open(void* h, long n, unsigned long sv) {
+  void* g = n > __FTL_BT_SMALL ? __ftl_bt_page(sv) : __ftl_bt_small(0, n > 2 ? __FTL_BT_SMALL : 2);
+  ((unsigned long*)g)[30] = 0;
+  ((void**)h)[0] = ((void**)h)[1] = ((void**)h)[2] = g;
+  ((int*)h)[8] = n > __FTL_BT_SMALL;
+}
+// Puts nd in a small page, or makes the first page, small, of a new map. When the small page is full, returns the page
+// that takes its place, for __ftl_bt_link to use.
+__attribute__((noinline)) static void* __ftl_bt_link_small(void* h, void* g, long i, void* nd, unsigned long sv, long at) {
+  long n = g ? ((unsigned char*)g)[248] : 0, cap = g ? ((unsigned char*)g)[249] : 0;
+  void* to = 0;
+  if (n == __FTL_BT_SMALL) {
+    to = __ftl_bt_page(sv);
+    ((unsigned long*)to)[30] = 0;
+    ((unsigned char*)to)[248] = (unsigned char)n;
+    for (long j = 0; j < n; j++) {
+      char* c = (char*)(((void**)to)[32 + j] = ((void**)g)[32 + j]);
+      unsigned long b = 0;
+      memcpy(&b, c + (at >> 4), (unsigned long)(at & 15));
+      ((unsigned long*)to)[j] = b;
+      ((void**)c)[0] = to;
+    }
     ((int*)h)[8] = 1;
+  } else if (n == cap) {
+    to = __ftl_bt_small(g, cap ? __FTL_BT_SMALL : 2);
   }
+  if (to) {
+    if (g) __ftl_bt_drop(g);
+    ((void**)h)[0] = ((void**)h)[1] = ((void**)h)[2] = g = to;
+    if (n == __FTL_BT_SMALL) return g;
+  }
+  ((long*)h)[3]++;
+  void** p = (void**)g + 32;
+  for (long y = n; y > i; y--) p[y] = p[y - 1];
+  p[i] = nd;
+  ((unsigned char*)g)[248] = (unsigned char)(n + 1);
+  ((void**)nd)[0] = g;
+  return 0;
+}
+// at: the place i, and above it where a node has its key (offset << 4 | size).
+__attribute__((noinline)) void __ftl_bt_link(void* h, void* g, long at, void* nd, unsigned long key,
+                                              unsigned long sv) {
+  long i = at & 255;
+  if ((!g || ((unsigned char*)g)[249]) && !(g = __ftl_bt_link_small(h, g, i, nd, sv, at >> 8))) return;
   ((long*)h)[3]++;
   long n = ((unsigned char*)g)[248];
   if (n == 29) {
-    __ftl_bt_put(h, g, i, key, nd, 1, i == 29 && !((void**)g)[62], sv);
+    __ftl_bt_put(h, g, i, key, nd, 1, i == 29 && !((void**)g)[30], sv);
     return;
   }
   unsigned long* k = (unsigned long*)g;
@@ -950,10 +1005,18 @@ unsigned long* __ftl_bt_lowsep(void* g) {
   while ((P = ((void**)g)[63]) && ((void**)P)[32] == g) g = P;
   return P ? (unsigned long*)P + __ftl_bt_index(P, g) : 0;
 }
-void* __ftl_bt_unlink(void* h, void* nd) {
+void* __ftl_bt_unlink(void* h, void* nd, unsigned long sv) {
   ((long*)h)[3]--;
   void *g = ((void**)nd)[0], *x = nd, *nx;
-  unsigned long sv = ((unsigned long*)g)[30];
+  if (((unsigned char*)g)[249]) {
+    void** p = (void**)g + 32;
+    long n = --((unsigned char*)g)[248], i = __ftl_bt_index(g, nd);
+    for (long y = i; y < n; y++) p[y] = p[y + 1];
+    if (n) return i < n ? p[i] : 0;
+    __ftl_bt_drop(g);
+    ((void**)h)[0] = ((void**)h)[1] = ((void**)h)[2] = 0;
+    return 0;
+  }
   for (;;) {
     long n = ((unsigned char*)g)[248], i = __ftl_bt_index(g, x);
     unsigned long* k = (unsigned long*)g;
@@ -965,10 +1028,10 @@ void* __ftl_bt_unlink(void* h, void* nd) {
     k[n - 1] = sv;
     ((unsigned char*)g)[248] = (unsigned char)(n - 1);
     if (x == nd) {
-      void *pv = p[29], *nl = p[30];
+      void *pv = p[29], *nl = (void*)k[30];
       nx = i < n - 1 ? p[i] : nl ? ((void**)nl)[32] : 0;
       if (n == 1) {
-        ((void**)(pv ? (char*)pv + 496 : (char*)h + 8))[0] = nl;
+        ((void**)(pv ? (char*)pv + 240 : (char*)h + 8))[0] = nl;
         ((void**)(nl ? (char*)nl + 488 : (char*)h + 16))[0] = pv;
       }
     }
@@ -995,7 +1058,7 @@ void* __ftl_bt_unlink(void* h, void* nd) {
 static void __ftl_bt_free_pages(void* g, int height) {
   if (height > 1)
     for (long i = 0; i < ((unsigned char*)g)[248]; i++) __ftl_bt_free_pages(((void**)g)[32 + i], height - 1);
-  __ftl_node_free((char*)g, 512);
+  __ftl_bt_drop(g);
 }
 void __ftl_bt_free(void* h) {
   if (((void**)h)[0]) __ftl_bt_free_pages(((void**)h)[0], ((int*)h)[8]);

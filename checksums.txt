@@ -1,4 +1,4 @@
-cee304585eb50c1ce0fcc71490e7e262a6d6677b35d0bd190203955609b976e7  forked-super-fast-comp-x64-linux
-254496e306647fbb1c41f2175b9ca121833be33f59c63613c367bc88683e81fc  forked-super-fast-comp-a64-linux
-7326395ba2fa55ce1a3ce62286a64cb0272cf0478974ff99ac6732534917373d  forked-super-fast-comp-a64-macos
-835707b76e83799c25b9b33ab6e6d8f27bad301e2abfd299e4854483d3e0c4da  forked-super-fast-comp-x64-windows
+75d5e894dd8858718cf811d0d5ca1d9f2f1b79d8fa4202a23644c56ac793b35b  forked-super-fast-comp-x64-linux
+c88d06a506b9f699c4b63acc3cb1351a8f270df6800e8db5f6b11d2dccd75f42  forked-super-fast-comp-a64-linux
+cf12e69ed22c0f2646a9e0a21f73a6e75c94cdeb2e9fb743eebe92f2655f8176  forked-super-fast-comp-a64-macos
+c3eb3868dce79211ce4f11a40ca22ec73da53d616b4b15d739a0de24974d75f6  forked-super-fast-comp-x64-windows

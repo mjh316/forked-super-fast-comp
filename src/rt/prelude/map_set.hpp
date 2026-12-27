@@ -357,9 +357,11 @@ template <class K> union __ftl_bslot {
   K k;
   unsigned long w;
 };
+// A map of at most 6 entries has a small page, with height 0: only the part of a page from key[30] to p[small - 1].
+// Its keys are read from the nodes. In a leaf key[30] is the next leaf, and p[29] the previous one.
 template <class K> struct __ftl_bpage {
   __ftl_bslot<K> key[31];
-  unsigned char n;
+  unsigned char n, small;
   void* p[31];
   __ftl_bpage* up;
 };
@@ -410,8 +412,17 @@ struct __ftl_btree : __ftl_value_maker<__ftl_btree<K, V, C>, __ftl_bnode<K, V>, 
     }
     return b < m ? b : m;
   }
+  static constexpr long key_at = __builtin_offsetof(Node, kv) << 4 | sizeof(K);
+  static const K& small_key(const Page* g, long i) { return ((const Node*)g->p[i])->kv.first; }
+  static Page* next_leaf(const Page* g) { return (Page*)g->key[30].w; }
   template <bool upper, class Q> long locate(const Q& k, Page*& leaf) const {
     Page* g = root;
+    if (!height) {
+      long i = 0;
+      for (long j = 0, m = g->n; j < m; j++) i += upper ? !cmp(k, small_key(g, j)) : cmp(small_key(g, j), k);
+      leaf = g;
+      return i;
+    }
     for (int h = height;; h--) {
       long c = keys_before<upper>(g, g->n, k);
       if (h == 1) {
@@ -423,7 +434,7 @@ struct __ftl_btree : __ftl_value_maker<__ftl_btree<K, V, C>, __ftl_bnode<K, V>, 
   }
   static Node* at(const Page* g, long i, unsigned long* h = nullptr) {
     if (i >= g->n) {
-      g = (const Page*)g->p[30];
+      g = next_leaf(g);
       i = 0;
       if (!g) return nullptr;
     }
@@ -432,11 +443,11 @@ struct __ftl_btree : __ftl_value_maker<__ftl_btree<K, V, C>, __ftl_bnode<K, V>, 
   }
   template <class Q> Node* eq(const Page* g, long i, const Q& k, unsigned long* h = nullptr) const {
     if (i >= g->n) {
-      g = (const Page*)g->p[30];
+      g = next_leaf(g);
       i = 0;
       if (!g) return nullptr;
     }
-    if (cmp(k, g->key[i].k)) return nullptr;
+    if (cmp(k, height ? g->key[i].k : small_key(g, i))) return nullptr;
     if (h) *h = (unsigned long)(i + 1) << 59;
     return (Node*)g->p[i];
   }
@@ -481,7 +492,7 @@ struct __ftl_btree : __ftl_value_maker<__ftl_btree<K, V, C>, __ftl_bnode<K, V>, 
     }
     unsigned long b = 0;
     memcpy(&b, &nd->kv.first, sizeof(K));
-    __ftl_bt_link((void*)&root, (void*)g, i, (void*)nd, b, unused_slot_bits());
+    __ftl_bt_link((void*)&root, (void*)g, i | key_at << 8, (void*)nd, b, unused_slot_bits());
     return nd;
   }
   template <bool mv = false> Node* insert(const K& k, Node* nd = nullptr) {
@@ -502,7 +513,7 @@ struct __ftl_btree : __ftl_value_maker<__ftl_btree<K, V, C>, __ftl_bnode<K, V>, 
     if (!h) return add<mv>(k, nd, tail, tail->n);
     Page* g = (Page*)h->leaf;
     int i = index_in_leaf(g, h);
-    if (i == 0) {
+    if (i == 0 && height) {
       K* s = (K*)(void*)__ftl_bt_lowsep((void*)g);
       if (s && cmp(k, *s)) *s = k;
     }
@@ -525,14 +536,14 @@ struct __ftl_btree : __ftl_value_maker<__ftl_btree<K, V, C>, __ftl_bnode<K, V>, 
     }
     return multi ? insert_multi<mv>(k, nd) : insert<mv>(k, nd);
   }
-  void detach(Node* t) { __ftl_bt_unlink((void*)&root, (void*)t); }
+  void detach(Node* t) { __ftl_bt_unlink((void*)&root, (void*)t, unused_slot_bits()); }
   Node* erase_and_next(Node* t) {
-    Node* nx = (Node*)__ftl_bt_unlink((void*)&root, (void*)t);
+    Node* nx = (Node*)__ftl_bt_unlink((void*)&root, (void*)t, unused_slot_bits());
     this->freeNode(t);
     return nx;
   }
   void freeAll() {
-    for (Page* g = tail; g; g = (Page*)g->p[29])
+    for (Page* g = tail; g; g = height ? (Page*)g->p[29] : nullptr)
       for (int i = g->n - 1; i >= 0; i--) this->freeNode((Node*)g->p[i]);
     if (root) __ftl_bt_free((void*)&root);
     head = tail = nullptr;
@@ -545,7 +556,7 @@ struct __ftl_btree : __ftl_value_maker<__ftl_btree<K, V, C>, __ftl_bnode<K, V>, 
   void assign(const __ftl_btree& o) {
     if (this == &o) return;
     freeAll();
-    for (const Page* s = o.head; s; s = (const Page*)s->p[30])
+    for (const Page* s = o.head; s; s = next_leaf(s))
       for (int i = 0; i < s->n; i++) {
         Node* nd = (Node*)__ftl_node_make<Node>();
         if constexpr (is_nothrow_copy_constructible_v<pair<K, V>>) new (&nd->kv) pair<K, V>(((const Node*)s->p[i])->kv);
@@ -554,7 +565,8 @@ struct __ftl_btree : __ftl_value_maker<__ftl_btree<K, V, C>, __ftl_bnode<K, V>, 
           new (&nd->kv) pair<K, V>(((const Node*)s->p[i])->kv);
           g.p = nullptr;
         }
-        add<false>(nd->kv.first, nd, tail, tail ? tail->n : 0);
+        if (!root) __ftl_bt_open((void*)&root, o.n, unused_slot_bits());
+        add<false>(nd->kv.first, nd, tail, tail->n);
       }
   }
   long erase(const K& k, bool multi) {
