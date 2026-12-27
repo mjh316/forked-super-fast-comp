@@ -7,6 +7,7 @@ web/build.sh                              # writes web/forked-super-fast-comp.wa
 python3 -m http.server -d web             # then open http://localhost:8000
 ```
 
+- `examples.js`: the programs under Example. A link ending in `#blackhole` or `#jellyfish` opens that one and runs it.
 - `wasi.js`: WASI preview 1 over an in-memory file system. `worker.js`: runs one module per worker.
 - `terminal.js`: a truecolor terminal on a canvas, for programs that move the cursor or use the alternate screen.
   `TIOCGWINSZ` reports the size picked on the page. Stop ends the worker: the program's signal handlers do not run.

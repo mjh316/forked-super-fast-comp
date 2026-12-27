@@ -105,6 +105,55 @@ class Terminal {
     }
   }
   write(fd, bytes) {
+    this.dirty = true;
+    if (this.alternate && this.clean) bytes = bytes.subarray(this.fast(bytes));
+    if (!bytes.length) return;
+    this.slow(fd, bytes);
+    this.clean = !this.rest && bytes.at(-1) < 128;   // no character or sequence is open
+  }
+  // Full-screen programs send megabytes a second: characters, colors and cursor moves are read straight from the
+  // bytes. Returns where it met anything else, which `slow` then takes.
+  fast(b) {
+    const { chars, fore, back, bold, cols } = this, n = b.length, p = [];
+    let i = 0;
+    while (i < n) {
+      let c = b[i];
+      if (c === 27) {
+        if (b[i + 1] !== 91) return i;
+        const mark = b[i + 2] === 63 ? '?' : '';
+        let k = i + 2 + mark.length, count = 0, value = 0;
+        for (;; k++) {
+          if (k >= n) return i;
+          c = b[k];
+          if (c >= 48 && c < 58) value = value * 10 + c - 48;
+          else { p[count++] = value; value = 0; if (c !== 59) break; }
+        }
+        const color = c === 109 && count === 5 && p[1] === 2 && !mark;
+        if (color && p[0] === 38) this.fg = (0xff000000 | p[4] << 16 | p[3] << 8 | p[2]) >>> 0;
+        else if (color && p[0] === 48) this.bg = (0xff000000 | p[4] << 16 | p[3] << 8 | p[2]) >>> 0;
+        else if (c >= 64 && c < 127) this.control(mark, p.slice(0, count), String.fromCharCode(c));
+        else return i;
+        i = k + 1;
+        if (!this.alternate) return i;   // back to plain text
+        continue;
+      }
+      let size = 1;
+      if (c >= 128) {
+        size = c < 224 ? 2 : c < 240 ? 3 : 4;
+        if (c < 194 || c > 244 || i + size > n) return i;
+        c &= 127 >> size;
+        for (let k = 1; k < size; k++) c = c << 6 | b[i + k] & 63;
+      }
+      if (c < 32 || this.x >= cols || this.swap) this.put(c);
+      else {
+        const at = this.y * cols + this.x++;
+        chars[at] = c; fore[at] = this.fg; back[at] = this.bg; bold[at] = this.strong;
+      }
+      i += size;
+    }
+    return n;
+  }
+  slow(fd, bytes) {
     const text = this.rest + this.decoders[fd].decode(bytes, { stream: true });
     // CSI, OSC and two-byte sequences.
     const escape = /\x1b(?:\[([<=>?]?)([\d;:]*)[ -\/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|[^[\]])/g;
@@ -124,7 +173,6 @@ class Terminal {
     const open = text.indexOf('\x1b', from), cut = open >= 0 && text.length - open < 4096;
     plain(cut ? open : text.length);
     this.rest = cut ? text.slice(open) : '';
-    this.dirty = true;
   }
   draw() {
     if (!this.dirty || this.held || !this.screen) return;

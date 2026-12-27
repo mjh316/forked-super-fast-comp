@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>forked-super-fast-comp in the browser</title>
-<meta name="claude:search" content="A C and C++ playground that runs the forked-super-fast-comp compiler, a modified version of FTLC, as WebAssembly inside the page. Type a program, set compiler options, arguments and standard input, then compile and run it with no server. Output is live in a truecolor terminal, so full-screen terminal animations such as the ray-traced black hole example play. A code editor beside a results pane, white with ultramarine. Similar to an online compiler or Compiler Explorer.">
+<meta name="claude:search" content="A C and C++ playground that runs the forked-super-fast-comp compiler, a modified version of FTLC, as WebAssembly inside the page. Type a program, set compiler options, arguments and standard input, then compile and run it with no server. Output is live in a truecolor terminal, so full-screen terminal animations such as the ray-traced black hole and the glowing jellyfish play. A code editor beside a results pane, white with ultramarine. Similar to an online compiler or Compiler Explorer.">
 <meta name="viewport" content="width=device-width">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono&family=Spectral:wght@500&display=swap">
 <style>
@@ -57,7 +57,7 @@ const name = 'forked-super-fast-comp', env = { FORKED_SUPER_FAST_COMP_NOCACHE: '
 let compiler, worker, cancel, terminal;
 
 $('example').innerHTML = examples.map((e, i) => `<option value="${i}">${e.name}</option>`).join('');
-const show = i => { const e = examples[i]; $('code').value = e.code; $('lang').value = e.lang; $('stdin').value = e.stdin ?? ''; $('args').value = e.args ?? ''; $('opt').value = e.options ?? '-O3'; };
+const show = i => { const e = examples[i]; $('code').value = e.code; $('lang').value = e.lang; $('stdin').value = e.stdin ?? ''; $('args').value = e.args ?? ''; $('opt').value = e.options ?? '-O3'; $('term').value = e.terminal ?? '120x40'; };
 const save = () => { try { localStorage.playground = JSON.stringify(Object.fromEntries(fields.map(f => [f, $(f).value]))); } catch {} };
 show(0);
 try { for (const [f, v] of Object.entries(JSON.parse(localStorage.playground ?? localStorage.ftlc))) if (fields.includes(f)) $(f).value = v; } catch {}
