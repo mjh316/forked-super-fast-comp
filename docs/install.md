@@ -16,7 +16,7 @@ chmod +x forked-super-fast-comp   # then add ~/.forked-super-fast-comp/bin to yo
 Until this fork has a release, there is nothing to download: build from source.
 
 ```sh
-forked-super-fast-comp upgrade   # the newest release (forked-super-fast-comp upgrade 0.4.23: that version)
+forked-super-fast-comp upgrade   # the newest release (forked-super-fast-comp upgrade 0.5.0: that version)
 ```
 
 ```sh

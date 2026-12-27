@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased (this fork)
+## 0.5.0 (not released yet; the first version of this fork)
 
 - The fork has its own name, forked-super-fast-comp: the command, the messages, `~/.forked-super-fast-comp`,
   `~/.cache/forked-super-fast-comp` and the environment variables (`FTLC_CACHE` is
