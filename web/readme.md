@@ -12,3 +12,6 @@ python3 -m http.server -d web             # then open http://localhost:8000
   `TIOCGWINSZ` reports the size picked on the page. Stop ends the worker: the program's signal handlers do not run.
 - No threads: `pthread_create` returns `EAGAIN` and `std::thread` throws. See [the target's page](../docs/targets/wasm.md).
 - `forked-super-fast-comp.wasm` is about 22 MB, 7 MB with gzip: serve it compressed.
+
+To publish it, put `index.html`, the `.js` files, `forked-super-fast-comp.wasm` and `LICENSE` on any static host. The
+public page is the `gh-pages` branch, which holds just those files.
