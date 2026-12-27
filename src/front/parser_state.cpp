@@ -401,7 +401,7 @@ Type* Parser::declared_array(Type* base, i64 n) {
         && !(base->kind == TypeKind::Void && cxx() && auto_paren_array())) [[unlikely]]
         fatal(peek().loc(), "creating array of '{}'", Types::display(base));
     if (n > 0 && base->size && u64(n) > u64{0xFFFFFFFF} / base->size && !in_runtime())
-        fatal(peek().loc(), "array of %lld elements of %u byte%s is too large (FTLC objects must be smaller than 4 GiB)",
+        fatal(peek().loc(), "array of %lld elements of %u byte%s is too large (forked-super-fast-comp objects must be smaller than 4 GiB)",
               static_cast<long long>(n), base->size, base->size == 1 ? "" : "s");
     return array(base, n);
 }
@@ -506,7 +506,8 @@ int Parser::qual_chain_slow(usize k, usize* end, int ns) const {
     }
     while (peek(k).kind == Tok::Ident && peek(k + 1).kind == Tok::ColonColon) {
         u32 s = peek(k).sym;
-        if (s == S_std
+        const Entry* own_std = s == S_std && ns > 0 ? lookup_in(u32(ns), s, false) : nullptr;
+        if ((s == S_std && !(own_std && own_std->kind == EntryKind::Namespace && !own_std->rt))
             || (is_ident(S_npos, k + 2) &&
                 peek(k + 3).kind != Tok::LParen && !own_npos(k, ns))) {
             if (ns < 0) ns = -2;
@@ -606,7 +607,7 @@ u32 Parser::ns_depth(u32 n) const {
 }
 
 bool Parser::using_visible(usize at) const {
-    if (at < tu_start_ && pos_ >= tu_start_ && !using_views_.empty() && !class_inst_depth_ && !(fn_ && fn_->inst_depth)
+    if (at < tu_start_ && pos_ >= tu_start_ && !using_views_.empty() && !unplaced_inst()
         && tu_count_ < parse_setup.unit_reads->size())
         if (auto it = using_views_.find(at); it != using_views_.end() && it->second.first != tu_count_
             && !(it->second.second && reads_have((*parse_setup.unit_reads)[tu_count_], it->second.second)))
@@ -621,7 +622,7 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, const NsSeen* se
     need_decl(sym);
     if (sym >= table_.size()) return nullptr;
     const auto& st = table_[sym];
-    const Entry* unnamed = nullptr;
+    const Entry *unnamed = nullptr, *unseen = nullptr;
     for (usize i = st.size(); i-- > 0;) {
         if (st[i].depth != 0 || type_lookup_hides(st[i])) continue;
         if (view_filter_ && st[i].kind == EntryKind::Type && !st[i].rt && view_hides(st[i].p)) [[unlikely]]
@@ -634,6 +635,10 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, const NsSeen* se
         bool via_unnamed = false;
         while (n != ns && n && nss_[n].inl) via_unnamed |= nss_[n].sym == 0, n = nss_[n].parent;
         if (n != ns) continue;
+        if (st[i].unit && st.size() > 1 && entry_unseen(st[i])) [[unlikely]] {
+            if (!unseen) unseen = &st[i];
+            continue;
+        }
         if (!via_unnamed) return &st[i];
         if (!unnamed) unnamed = &st[i];
     }
@@ -663,7 +668,7 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, const NsSeen* se
             for (const Entry& x : table_[a])
                 if (x.rt && x.depth == 0) return &x;
     }
-    return nullptr;
+    return unseen || seen ? unseen : ended_name(sym, ns);
 }
 
 String Parser::ns_prefix(u32 n) const {
@@ -693,6 +698,8 @@ void Parser::ns_prefix_to(u32 n, String& s) const {
 const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const Entry* skip) const {
     const Entry* best = nullptr;
     int best_rank = 1 << 30;
+    bool left_out = false, take_unseen = st.size() < 2;
+again:
     for (usize i = st.size(); i-- > 0;) {
         const Entry& x = st[i];
         if (x.depth != 0 && local) *local = true;
@@ -704,6 +711,19 @@ const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const
         if (view_filter_ && x.kind == EntryKind::Type && !x.rt && view_hides(x.p)) [[unlikely]]
             continue;
         if (&x == skip) continue;
+        if (x.unit && !take_unseen && entry_unseen(x)) [[unlikely]] {
+            left_out = true;
+            continue;
+        }
+        if (x.kind == EntryKind::Func && !take_unseen && !x.rt && static_cast<Func*>(x.p)->hidden_in) {
+            // (Friends defined in a class are found by argument-dependent lookup only.)
+            bool only = true;
+            for (const Func* f = static_cast<Func*>(x.p); f && only; f = f->next_overload) only = f->hidden_in;
+            if (only) {
+                left_out = true;
+                continue;
+            }
+        }
         int r = x.rt && !ns_effective(x.ns) ? lib_rank(sym) : ns_rank(x.ns);
         if (!x.rt && in_runtime() && r >= 0) r += 1 << 20;
         bool over_member = best && best->member && !x.member && !x.rt;
@@ -715,6 +735,10 @@ const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const
             best = &x;
             best_rank = r;
         }
+    }
+    if (!best && left_out) {
+        take_unseen = true, left_out = false;
+        goto again;
     }
     if (view_filter_ && !skip && sym < ns_dup_syms_.size() && ns_dup_syms_[sym] && best && best->kind == EntryKind::Namespace
         && !best->rt && ns_view_hides(u64(best->value)))
@@ -929,16 +953,23 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         && stack.back().ns == cur_ns_ && !member_shadow
         && (stack.back().kind == EntryKind::EnumConst || stack.back().kind == EntryKind::Var
             || stack.back().kind == EntryKind::Func)
-        && (static_cast<Type*>(p)->is_enum || static_cast<Type*>(p)->is_struct()) && !stack.back().rt)
+        && (static_cast<Type*>(p)->is_enum || static_cast<Type*>(p)->is_struct()) && !stack.back().rt) {
+        if (in_runtime()) return;
+        Entry top = take_back(stack);   // the class or enumeration stays reachable as Name:: and struct Name
+        declare_checked(sym, kind, p, value, loc);
+        table_[sym].push_back(top);
         return;
+    }
     if (cxx() && kind == EntryKind::Type && !stack.empty() && stack.back().depth == depth() && depth() == 0
         && stack.back().ns == cur_ns_ && stack.back().kind == EntryKind::Template && !stack.back().rt
         && !static_cast<TemplateDef*>(stack.back().p)->is_class && static_cast<Type*>(p)->is_struct())
         return;
-    if (!cxx() && kind == EntryKind::Type && c_enum(static_cast<Type*>(p)) && !stack.empty()
+    if (!cxx() && kind == EntryKind::Type && (value == 0 || value == 1) && !stack.empty()
+        && (c_enum(static_cast<Type*>(p)) || (value == 1 && stack.back().kind == EntryKind::Type))
         && stack.back().depth == depth() && !stack.back().rt
         && (stack.back().kind == EntryKind::Var || stack.back().kind == EntryKind::EnumConst
-            || stack.back().kind == EntryKind::Func)) {
+            || stack.back().kind == EntryKind::Func
+            || (stack.back().kind == EntryKind::Type && !c_tag_entry(stack.back()) && !in_runtime()))) {
         Entry top = take_back(stack);
         declare_checked(sym, kind, p, value, loc);
         table_[sym].push_back(top);
@@ -991,6 +1022,8 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         && !(class_body_depth_ == 0 && stack.back().member)
         && !(view_filter_ && stack.back().kind == EntryKind::EnumConst && view_hides(stack.back().p, true)
              && in_tu_main(loc.line ? loc : peek().loc()))
+        && !(!cxx() && !in_runtime() && kind == EntryKind::Type && value != 1 && c_tag_entry(stack.back()))
+        && !(replaced_class_ && stack.back().p == replaced_class_)
         && !member_shadow && !no_conflict && !(kind == EntryKind::Var && foreign_outer_auto(stack.back()))
         && !(cxx() && kind == EntryKind::Var && stack.back().kind == EntryKind::Var && depth() > 0
              && sym == sym_placeholder_))
@@ -1029,8 +1062,25 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
                  in_user_std_}
     );
     if (depth() == 0 && pos_ >= first_pass_end_ && !demand_reading_) stack.back().seq = ++decl_seq_;
+    if (view_filter_ && depth() == 0 && class_body_depth_ == 0 && cxx() && !in_runtime() && kind != EntryKind::Func
+        && kind != EntryKind::Namespace) {
+        // (The next token can already be in the file that includes this one: go by the declaration's own.)
+        usize at = kind == EntryKind::Template ? static_cast<TemplateDef*>(p)->pos : pos_ ? pos_ - 1 : 0;
+        u32 line = kind != EntryKind::Template && loc.line ? loc.line : toks_[at].loc().line;
+        stack.back().unit = u32(tu_count_ + 1), stack.back().read = read_of_line(line);
+    }
     if (unit_langs_) note_lib_entry(sym, stack.back());
     scopes_.back().push_back(sym);
+}
+
+const Entry* Parser::ended_name(u32 sym, i64 ns) const {
+    if (ended_names_.empty() || pos_ >= tu_start_ || in_runtime() || !cxx()) return nullptr;
+    auto it = ended_names_.find(sym);
+    if (it == ended_names_.end()) return nullptr;
+    if (ns < 0) return lookup_ns(it->second, sym, nullptr);
+    for (usize i = it->second.size(); i-- > 0;)
+        if (it->second[i].ns == u32(ns) && !type_lookup_hides(it->second[i])) return &it->second[i];
+    return nullptr;
 }
 
 const Entry* Parser::lookup(u32 sym) const {
@@ -1190,7 +1240,8 @@ const Entry* Parser::lookup_scopes(u32 sym) const {
             const Entry* e = lookup_table(sym);
             return e && e->depth >= c->depth ? e : c;
         }
-    return lookup_table(sym);
+    const Entry* e = lookup_table(sym);
+    return e || ended_names_.empty() ? e : ended_name(sym);
 }
 
 bool Parser::hidden_locally(u32 sym) const {

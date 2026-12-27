@@ -89,6 +89,22 @@ static u32 vector_object_align(const Type* t, u64 isa = target_isa_bits, int dep
         return n == "__ftl_vy" && t->size % 32 == 0 ? 32 : 16;
     }
     if (!sd->vbases.empty() || sd->lib_base) return 0;
+    // Several vectors one after another, as in struct { __m256 x, y, z; }: copied a vector at a time.
+    if (sd->bases.empty() && sd->fields.size() > 1) {
+        u32 each = 64;
+        for (const Field& fd : sd->fields) {
+            if (!fd.ty || !fd.ty->size) continue;
+            const Type* p = fd.ty;
+            while (p->kind == TypeKind::Array) p = p->base;
+            u32 a = fd.bit_width ? 0 : vector_object_align(p, isa, depth + 1);
+            if (!a) return 0;
+            each = min(each, a);
+            if (fd.offset % each || fd.ty->size % each) return 0;
+        }
+        for (const Field& fd : sd->fields)
+            if (fd.offset % each) return 0;
+        return t->size % each ? 0 : each;
+    }
     u32 best = 0;
     auto part = [&](const Type* p, bool at_zero) {
         if (!at_zero) return false;
@@ -587,7 +603,7 @@ class Lowerer {
         file = file.substr(file.rfind('/') + 1);
         usize dot = file.rfind('.');
         if (!best && !g->runtime && dot != StringView::npos && file.substr(dot + 1).starts_with('h'))
-            diag_help("if a library defines it, add the library's sources to the command (FTLC does not link prebuilt "
+            diag_help("if a library defines it, add the library's sources to the command (forked-super-fast-comp does not link prebuilt "
                       "libraries)");
         if (use) diag_secondary(name_loc(use->loc, g), 0, "used here, in '{}'", Types::signature(user));
         if (units && !units->empty()) {
@@ -920,9 +936,14 @@ class Lowerer {
             if (x->kind == ExprKind::Member) {
                 if (bits && x->bit_width && (x != e || !bit_unit_alone(x))) return false;
                 x = x->a;
-            } else if (x->kind == ExprKind::Deref && (x->a->kind == ExprKind::Add || x->a->kind == ExprKind::Sub)) {
-                const Expr* p = x->a->a->kind == ExprKind::AddrOf ? x->a->a : x->a->b;
-                if (p->kind != ExprKind::AddrOf || p->a->ty->kind != TypeKind::Array) return true;
+            } else if (x->kind == ExprKind::Deref) {
+                const Expr* p = x->a;
+                for (;;)
+                    if (p->kind == ExprKind::Cast && p->ty->kind == TypeKind::Ptr && p->a->ty->kind == TypeKind::Ptr) p = p->a;
+                    else if (p->kind == ExprKind::Add || p->kind == ExprKind::Sub)
+                        p = p->a->ty->kind == TypeKind::Ptr ? p->a : p->b;
+                    else break;
+                if (p->kind != ExprKind::AddrOf) return true;
                 x = p->a;
             } else {
                 return true;
@@ -1428,6 +1449,13 @@ class Lowerer {
 
     void stmt(Stmt* s) {
         if (stack_low()) stack_overflow(src_ ? src_->loc : s->loc);
+        if (dbg_ && s->in_library) [[unlikely]] {   // (an initializer of the library's, in the program's)
+            if (dbg_line_) dbg_line_ = 0, dbg_marks_.push_back({f_->next_id, 0});
+            dbg_ = false;
+            stmt(s);
+            dbg_ = true;
+            return;
+        }
         if (dbg_) [[unlikely]] mark_line(s->loc.line);
         if (ub_ && s->kind != StmtKind::Decl) [[unlikely]]
             ub_stmt_loc_ = s->loc;
@@ -3145,7 +3173,7 @@ class Lowerer {
                 Inst* b = value(e->cargs()[1]);
                 return emit(Op::FFma, Ty::F64, {a, b, value(e->cargs()[2])});
             }
-            case ExprKind::FuncRef: fatal(e->loc, "this use of a function pointer is not supported by FTLC yet");
+            case ExprKind::FuncRef: fatal(e->loc, "this use of a function pointer is not supported by forked-super-fast-comp yet");
             case ExprKind::InitList:
             case ExprKind::Desig: fatal(e->loc, "internal: unexpected initializer list");
         }

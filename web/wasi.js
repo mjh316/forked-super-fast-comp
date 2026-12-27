@@ -1,4 +1,4 @@
-// WASI preview 1 over an in-memory file system, enough to run FTLC and the programs it builds in a browser worker.
+// WASI preview 1 over an in-memory file system, enough to run the compiler and the programs it builds in a browser worker.
 // Files are {data: Uint8Array, size}; directories are {dir: Map}. One preopened directory: "/" (descriptor 3).
 const E = { OK: 0, BADF: 8, EXIST: 20, INVAL: 28, ISDIR: 31, NOENT: 44, NOSYS: 52, NOTDIR: 54, NOTEMPTY: 55, SPIPE: 70 };
 // Sleeps on a worker's own thread. Without shared memory the only way to wait is to spin.

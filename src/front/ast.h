@@ -583,6 +583,7 @@ struct Stmt {
     bool is_default = false;
     i8 likely = 0;
     u8 unroll = 0;
+    bool in_library = false;   // (loc is then a line of the library, not of the program)
     SrcLoc loc;
     Expr* expr = nullptr;
     Stmt* init = nullptr;
@@ -616,7 +617,7 @@ struct Stmt {
     }
 };
 inline i64 Stmt::case_hi() const { return kind == StmtKind::Case && expr ? expr->ival : case_value; }
-static_assert(sizeof(Stmt) == (sizeof(void*) == 8 ? 56 : 40));
+static_assert(sizeof(Stmt) == (sizeof(void*) == 8 ? 56 : 48));
 
 struct LazyBody;
 

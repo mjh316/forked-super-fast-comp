@@ -306,7 +306,7 @@ static struct __ftl_rxnode* __ftl_rx_atom(struct __ftl_rxp* P) {
       if (P->p >= P->e) { P->err = 3; return 0; }
       int k = (unsigned char)*P->p;
       if (k == 'd' || k == 'w' || k == 's' || k == 'D' || k == 'W' || k == 'S') { P->p++; return __ftl_rx_esccls(P, k); }
-      if (k == 'b' || (P->rx->posix && (k == '<' || k == '>'))) {
+      if (k == 'b' || (P->rx->posix && (k == '<' || k == '>' || k == '`' || k == '\''))) {
         struct __ftl_rxnode* n = __ftl_rxn(RN_WB);
         n->c = k == 'b' ? 0 : k;
         P->p++;
@@ -640,6 +640,8 @@ static int __ftl_rx_assert(struct __ftl_rxm* M, int pc, const char* sp) {
       if (sp == M->end) return !(M->mode & 16);
       return rx->multiline && (*sp == '\n' || (*sp == '\r' && !(M->mode & 256)));
     default: {
+      if (rx->x[pc] == '`') return sp == M->base && !(M->mode & 128);
+      if (rx->x[pc] == '\'') return sp == M->end;
       int a = (sp > M->base || (M->mode & 128)) && __ftl_rx_isword((unsigned char)sp[-1]);
       int b = sp < M->end && __ftl_rx_isword((unsigned char)*sp);
       if (sp == M->base && (M->mode & 32)) a = b;

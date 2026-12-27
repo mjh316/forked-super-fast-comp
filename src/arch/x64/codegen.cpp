@@ -8247,9 +8247,9 @@ struct RtMemoEntry {
     u64 lo, hi;
     u32 at, size;
 };
-#ifdef FTLC_RTMEMO_IMAGE
-#define FTLC_RTMEMO_INC "rtmemo.inc"
-#include FTLC_RTMEMO_INC
+#ifdef FORKED_SUPER_FAST_COMP_RTMEMO_IMAGE
+#define FORKED_SUPER_FAST_COMP_RTMEMO_INC "rtmemo.inc"
+#include FORKED_SUPER_FAST_COMP_RTMEMO_INC
 #else
 constexpr char rtmemo_digest[] = "";
 constexpr RtMemoEntry rtmemo_entries[1] = {};
@@ -8258,7 +8258,7 @@ constexpr char rtmemo_bytes[] = "";
 constexpr u64 rtmemo_names[1] = {};
 constexpr usize rtmemo_name_count = 0;
 #endif
-#include "ftlc_src_digest.h"
+#include "forked_super_fast_comp_src_digest.h"
 }
 
 FuncMemo* func_memo = nullptr;
@@ -8266,14 +8266,14 @@ FuncMemo* func_memo = nullptr;
 void FuncMemo::init() {
     record.clear(), image = verify = false;
     disk.clear();
-    if (const char* d = std::getenv("FTLC_OPTMEMO"); d && *d) disk = String(d) + "/" + String(FTLC_SRC_DIGEST).substr(0, 16) + "/";
-    if (const char* r = std::getenv("FTLC_RTMEMO_RECORD"); r && *r) {
+    if (const char* d = std::getenv("FORKED_SUPER_FAST_COMP_OPTMEMO"); d && *d) disk = String(d) + "/" + String(FORKED_SUPER_FAST_COMP_SRC_DIGEST).substr(0, 16) + "/";
+    if (const char* r = std::getenv("FORKED_SUPER_FAST_COMP_RTMEMO_RECORD"); r && *r) {
         record = r;
-        write_file_atomically(record + "/digest", FTLC_SRC_DIGEST, true);
+        write_file_atomically(record + "/digest", FORKED_SUPER_FAST_COMP_SRC_DIGEST, true);
     }
-    const char* v = std::getenv("FTLC_RTMEMO_VERIFY");
+    const char* v = std::getenv("FORKED_SUPER_FAST_COMP_RTMEMO_VERIFY");
     verify = v && *v && std::strcmp(v, "0") != 0;
-    image = rtmemo_count && std::strcmp(rtmemo_digest, FTLC_SRC_DIGEST) == 0;
+    image = rtmemo_count && std::strcmp(rtmemo_digest, FORKED_SUPER_FAST_COMP_SRC_DIGEST) == 0;
 }
 
 static u64 memo_name(const Function& f, int level) { return Hasher().add(f.name).add_u64(u64(level)).finish().lo; }
@@ -8497,7 +8497,7 @@ static void memo_done(const Function& f, MemoPending& p, const FuncCode& out) {
     if (!p.stored.empty()) {
         if (now != p.stored || (p.stored_key != Hash128{} && key != p.stored_key))
             fatal("{} of '{}' differs from its code generated now",
-                  p.from_pack ? "FTLC_CACHE_VERIFY: the cached code" : "FTLC_RTMEMO_VERIFY: the memo's code",
+                  p.from_pack ? "FORKED_SUPER_FAST_COMP_CACHE_VERIFY: the cached code" : "FORKED_SUPER_FAST_COMP_RTMEMO_VERIFY: the memo's code",
                   f.name);
         if (!p.from_pack) ++fm->hits;
         return;
@@ -8527,7 +8527,7 @@ static void code_of(Function& f, const Module& m, const CodegenOptions& opts, Fu
             if (now != was) {
                 usize at = 0;
                 while (at < now.size() && at < was.size() && now[at] == was[at]) ++at;
-                fatal("FTLC_CACHE_VERIFY: the cached code of '%s' differs from its code generated now (%zu and %zu "
+                fatal("FORKED_SUPER_FAST_COMP_CACHE_VERIFY: the cached code of '%s' differs from its code generated now (%zu and %zu "
                       "bytes of code, relocations and calls; the first difference at %zu)",
                       f.name.c_str(), was.size(), now.size(), at);
             }

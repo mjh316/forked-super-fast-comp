@@ -384,8 +384,12 @@ Type* Parser::ordering_type(int k) {
     return ordering_types_[k];
 }
 
-bool Parser::is_ordering_name(const Token& t) const {
+bool Parser::is_ordering_name(const Token& t, int ns) const {
     if (t.kind != Tok::Ident) return false;
+    if (t.sym == S_strong_ordering || t.sym == S_weak_ordering || t.sym == S_partial_ordering) {
+        if (ns == qual_std) return true;
+        if (ns >= 0) return !lookup_in(u32(ns), t.sym);
+    }
     if (!spec_name(t.sym)) {
         need_decl(t.sym);
         return false;
@@ -405,6 +409,7 @@ bool Parser::arm_converts_to_class(Expr* x, Type* ct) {
     if (x->ty->kind == TypeKind::Void) return false;
     if (x->ty->is_class() && (x->ty->sd == ct->sd || is_base_of(ct, x->ty, nullptr))) return true;
     if (x->ty->is_class() && has_conversion_to(x, ct)) return true;
+    if (ct->sd->str_view && x->ty->is_class() && !x->ty->is_string() && !is_str_view(x->ty)) return false;
     if (is_function_wrapper(ct) || ct->sd->str_view) return true;
     Vec<Func*> ctors;
     for (Func* m : ct->sd->methods)
@@ -2436,6 +2441,17 @@ Expr* Parser::postfix_full(Expr* e) {
                 if (TemplateDef* td = member_templates_of(obj, name, tds, loc)) {
                     Vec<TArg> bound = parse_template_arg_list(td, &tds);
                     bool xobj = std::ranges::all_of(tds, [](const TemplateDef* t) { return t->xobj; });
+                    if (!is(Tok::LParen)) {   // a static member's specialization, named but not called
+                        Func* named = nullptr;
+                        for (TemplateDef* t : tds)
+                            if (bound.size() <= t->params.size())
+                                if (Func* f = instantiate_func(t, bound); f && f->is_static) named = named ? named : f;
+                        if (!named) fatal(loc, "no static member function template '{}' matches these template arguments", nm);
+                        deduce_ret_now(named);
+                        use(named);
+                        e = has_effects(e) ? comma(cast(e, void_type), fn_ref(named, loc)) : fn_ref(named, loc);
+                        continue;
+                    }
                     e = finish_member_template_call(xobj ? e : obj, tds, bound, parse_args(), loc);
                     continue;
                 }
@@ -2996,7 +3012,8 @@ Expr* Parser::number_literal() {
         if (imag) return cplx_const(0, e->fval, t.suffix & SufFloat, loc);
         return udl_suffix(e, loc);
     }
-    if (t.suffix & SufChar8) return udl_suffix(int_lit(t.ival & 255, cxx() ? char8_type : uchar_type, loc), loc);
+    if (t.suffix & SufChar8) return udl_suffix(int_lit(lex_options.no_char8 && cxx() ? i64(i8(t.ival)) : t.ival & 255,
+                                                          !cxx() ? uchar_type : lex_options.no_char8 ? char_type : char8_type, loc), loc);
     return udl_suffix(int_lit(t.ival, cxx() ? char_type : int_type, loc), loc);
 }
 
@@ -3289,7 +3306,7 @@ Expr* Parser::primary_cxx_method_call(u32 sym) {
 
 void Parser::static_member_templates(Type* c, u32 name, Vec<TemplateDef*>& tds) {
     for (TemplateDef* m : c->sd->member_templates)
-        if (m->name == name && !m->is_class && !m->is_ctor && m->is_static) tds.push_back(m);
+        if (m->name == name && !m->is_class && !m->is_ctor && m->is_static && !friend_tmpls_.contains(m)) tds.push_back(m);
 }
 
 Expr* Parser::static_fn_ref(Vec<Func*>& cands, Vec<TemplateDef*>& tds, SrcLoc loc) {
@@ -3634,7 +3651,7 @@ Expr* Parser::primary_member_paths(const Token& id, const Entry* e, bool qualifi
             collect_methods(c, id.sym, cands);
             bool tmpl = false;
             for (TemplateDef* m : c->sd->member_templates)
-                tmpl |= m->name == id.sym && !m->is_class && !m->is_ctor && m->is_static;
+                tmpl |= m->name == id.sym && !m->is_class && !m->is_ctor && m->is_static && !friend_tmpls_.contains(m);
             keep_static_non_friends(cands);
             if (cands.empty() && !tmpl) continue;
             return call_static(c, cands, tmpl);
@@ -3678,7 +3695,7 @@ Expr* Parser::string_literal(const Token& t, SrcLoc loc) {
         g->cv = Var::obj_const;
         return udl_suffix(var_ref(g, loc), loc, i64(cps.size()));
     }
-    Type* elem = !(t.suffix & SufStr8) ? char_type : cxx() ? char8_type : c_stdc_version > 201710 ? uchar_type : char_type;
+    Type* elem = !(t.suffix & SufStr8) || (cxx() && lex_options.no_char8) ? char_type : cxx() ? char8_type : c_stdc_version > 201710 ? uchar_type : char_type;
     Expr* e = mk(ExprKind::Str, array(elem, i64(lx_.strings[t.str].size()) + 1), loc);
     e->ival = t.str;
     return udl_suffix(e, loc);
@@ -4083,7 +4100,7 @@ Expr* Parser::primary_full() {
     usize qual_start = pos_;
     int qns = skip_qualifiers(pre_qualified ? pre_ns : qual_none);
     if (pos_ == qual_start && is(Tok::ColonColon)) next();
-    if (cxx() && peek(1).kind == Tok::LParen && is_ordering_name(peek())) {
+    if (cxx() && peek(1).kind == Tok::LParen && is_ordering_name(peek(), qns)) {
         Type* ot = ordering_named(interner().name(peek().sym));
         next();
         next();
@@ -4092,9 +4109,9 @@ Expr* Parser::primary_full() {
         return cast(rvalue(x), ot);
     }
     if (cxx() && peek(1).kind == Tok::ColonColon && peek(2).kind == Tok::Ident) {
-        Type* ot = is_ordering_name(peek()) ? ordering_named(interner().name(peek().sym)) : nullptr;
+        Type* ot = is_ordering_name(peek(), qns) ? ordering_named(interner().name(peek().sym)) : nullptr;
         if (!ot && peek().kind == Tok::Ident)
-            if (Type* a = typedef_named(peek().sym); a && ordering_kind(a) >= 0) ot = a;
+            if (Type* a = qns >= 0 ? nullptr : typedef_named(peek().sym); a && ordering_kind(a) >= 0) ot = a;
         if (ot) {
             StringView m = interner().name(peek(2).sym);
             pos_ += 3;
@@ -5633,7 +5650,7 @@ Expr* Parser::gcc_builtin(StringView name, SrcLoc loc) {
     if (name == "__builtin___clear_cache") {
         auto a = builtin_args(name, 2, loc);
         if constexpr (!target_clear_cache_is_noop)
-            fatal(loc, "{} is not supported by FTLC yet on this target", name);
+            fatal(loc, "{} is not supported by forked-super-fast-comp yet on this target", name);
         for (Expr*& x : a) {
             x = rvalue(x);
             if (!x->ty->is_ptr() && !x->ty->is_integer())

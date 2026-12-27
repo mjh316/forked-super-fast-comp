@@ -235,6 +235,8 @@ Expr* Parser::var_template_ref(TemplateDef* td, SrcLoc loc) {
         pair_params(ooc->outer->params, td->owner->sd->bindings, b);
     }
     bool any_dep = any_dependent(targs);
+    // (Only an instance has an initializer to evaluate: for a placeholder it may name members of what it cannot know.)
+    if (any_dep && in_pattern_ && !td->runtime) return dependent_value_ref(loc);
     if (!any_dep && td->constraints() && !check_constraints(td, targs)) {
         if (sfinae_) return sfinae_fail_ = true, int_lit(0, int_type, loc);
         fatal(loc, "template constraint failure for '{}'", String(interner().name(td->name)));
@@ -2094,7 +2096,7 @@ Type* Parser::class_body(Type* st, u32 name) {
     u64 bit_pos = 0;
     auto layout_add = [&](u32 o, u64 n) -> u32 {
         if (u64{o} + n > u64{0xFFFFFFFF}) [[unlikely]]
-            fatal(peek().loc(), "'{}' is too large (FTLC objects must be smaller than 4 GiB)",
+            fatal(peek().loc(), "'{}' is too large (forked-super-fast-comp objects must be smaller than 4 GiB)",
                   Types::display(st));
         return u32(o + n);
     };
@@ -3263,8 +3265,12 @@ Type* Parser::class_body(Type* st, u32 name) {
                 }
             }
             if (is(Tok::Colon) && is_i128(ft) && !ft->bitw)
-                fatal(peek().loc(), "FTLC does not support __int128 bit-fields");
+                fatal(peek().loc(), "forked-super-fast-comp does not support __int128 bit-fields");
             if (is(Tok::Colon) && ft->is_integer()) {
+                if (!in_runtime())
+                    for (usize k = pos_; k-- > user_start_ && toks_[k].kind != Tok::Semi && toks_[k].kind != Tok::LBrace && toks_[k].kind != Tok::RBrace;)
+                        if (toks_[k].kind == Tok::Ident && (toks_[k].sym == S_alignas || toks_[k].sym == S__Alignas))
+                            fatal(toks_[k].loc(), "'alignas' cannot be applied to a bit-field");
                 if (fname && decl_from >= user_start_ && !in_runtime()) dup_member(sd, fname, dloc);
                 next();
                 SrcLoc wloc = peek().loc();
@@ -3340,7 +3346,7 @@ Type* Parser::class_body(Type* st, u32 name) {
                         && ((cxx() && ft->is_enum) || (bit_pos + w + 7) / 8 - bit_pos / 8 > 8)
                         && (moved || ft->align > max(align, packed ? al(ft) : 1u)))
                         warning(Warn::PackedBitfieldLayout, dloc,
-                                "the layout of packed bit-field '{}' differs from GCC and Clang (FTLC does not pack it)",
+                                "the layout of packed bit-field '{}' differs from GCC and Clang (forked-super-fast-comp does not pack it)",
                                 String(interner().name(fname)));
                     if (moved) bit_pos = (bit_pos + unit - 1) / unit * unit;
                     Field fl{fname, ft, layout_add(0, bit_pos / unit * ft->size), bdflt};
@@ -3447,7 +3453,7 @@ Type* Parser::class_body(Type* st, u32 name) {
                 && p->ty->kind == TypeKind::Array && p->ty->count < 0 && decl_from >= user_start_ && !in_runtime())
                 error(dloc, "flexible array member not at end of struct");
             if (fn_ && has_vla(ft)) [[unlikely]]
-                error(dloc, "FTLC does not support a variable-length array in a struct");
+                error(dloc, "forked-super-fast-comp does not support a variable-length array in a struct");
             sd->fields.push_back({fname, ft, off, dflt});
             if (fal < max(ft->align, ds.align)) sd->fields.back().packed_align = u16(fal);
             mark_member_name(fname);
@@ -3617,7 +3623,7 @@ Type* Parser::class_body(Type* st, u32 name) {
     }
     if (st->quals) Types::sync_quals(st);
     if (Type* big = Types::complete_arrays())
-        fatal(peek().loc(), "array of %lld elements of %u bytes is too large (FTLC objects must be smaller than 4 GiB)",
+        fatal(peek().loc(), "array of %lld elements of %u bytes is too large (forked-super-fast-comp objects must be smaller than 4 GiB)",
               static_cast<long long>(big->count), big->base->size);
     if (cxx()) {
         bool provisional = false;
@@ -5114,9 +5120,16 @@ Expr* Parser::no_explicit_ctor(Expr* c, Type* cls, SrcLoc loc) {
 void Parser::no_explicit_default(Type* cls, SrcLoc loc) {
     if (!cxx() || !cls->is_struct() || !cls->sd || (in_runtime() && !cls->sd->user_class)) return;
     if (cls->sd->lazy) complete_lazy(cls);
-    for (Func* m : cls->sd->methods)
-        if (m->is_ctor && m->is_explicit && m->defaults_from(0))
-            fatal(loc, "converting to '{}' from initializer list would use explicit constructor", Types::display(cls));
+    // An instance of a constructor template with an empty pack takes no arguments either. It stays in the list even when
+    // its constraints rule it out (std::tuple's tuple(Us&&...)), and a constructor that is no template is better anyway.
+    bool plain = false, bad = false, bad_tmpl = false;
+    for (Func* m : cls->sd->methods) {
+        if (!m->is_ctor || !m->defaults_from(0)) continue;
+        if (m->tmpl_inst) bad_tmpl |= m->is_explicit;
+        else plain = true, bad |= m->is_explicit;
+    }
+    if (bad || (!plain && bad_tmpl))
+        fatal(loc, "converting to '{}' from initializer list would use explicit constructor", Types::display(cls));
 }
 
 Expr* Parser::list_init(Type* cls, Expr* obj, Expr* list, SrcLoc loc, InitKind k) {
@@ -5144,6 +5157,8 @@ Expr* Parser::list_init(Type* cls, Expr* obj, Expr* list, SrcLoc loc, InitKind k
                          && !(et->is_struct() && et->sd == a->ty->sd) && !is_init_list(a->ty)
                          && !probe_convertible(a->ty, et))
                     && !simple_elem_mismatch(a, et) && !scalar_elem_mismatch(a, et)
+                    && !(a->ty && a->ty->kind == TypeKind::Array && a->kind != ExprKind::InitList && a->kind != ExprKind::Desig
+                         && et->is_class() && !probe_convertible(a->ty, et))
                     && !(a->kind == ExprKind::InitList && a->args().empty() && no_default(et))
                     && !(a->ty && (a->ty->is_arith() || a->ty->kind == TypeKind::Ptr) && a->kind != ExprKind::InitList && a->kind != ExprKind::Desig
                          && et->is_class() && !probe_convertible(a->ty, et))
@@ -6791,6 +6806,16 @@ Expr* Parser::destroy(Expr* obj, bool is_virtual_call) {
     return call_func(d, args, obj->loc);
 }
 
+// Whether cls or a class around it binds the template parameter b: -1 no, 0 to the same argument, 1 to another one.
+int Parser::bound_by_class(Type* cls, const Pair<u32, TArg>& b) {
+    const auto& [sym, a] = b;
+    for (Type* k = cls; k && k->is_struct() && k->sd; k = k->sd->outer)
+        for (const auto& [s, c] : k->sd->bindings)
+            if (s == sym)
+                return c.ty != a.ty || c.value != a.value || c.obj != a.obj || c.fn != a.fn || c.tt != a.tt ? 1 : 0;
+    return -1;
+}
+
 void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
     Type* saved_class = cur_class_;
     cur_class_ = cls;
@@ -6809,17 +6834,10 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
     }
     Func* saved_label_fn = enter_body(f, params);
     enter_class_scope(cls);
-    auto bound_by_class = [&](usize i) {
-        const auto& [sym, a] = f->lazy->bindings[i];
-        for (Type* k = cls; k && k->is_struct() && k->sd; k = k->sd->outer)
-            for (const auto& [s, c] : k->sd->bindings)
-                if (s == sym)
-                    return c.ty != a.ty || c.value != a.value || c.obj != a.obj || c.fn != a.fn || c.tt != a.tt ? 1 : 0;
-        return -1;
-    };
     bool rebind = false;
     for (usize i = 0, nb = f->lazy ? f->lazy->bindings.size() : 0; i < nb; ++i)
-        if (int k = bound_by_class(i); k > 0 || (k < 0 && !cls->sd->bases.empty())) {
+        // The parameters of a member template hide the class's members, which enter_class_scope declared after them.
+        if (int k = bound_by_class(cls, f->lazy->bindings[i]); k > 0 || (k < 0 && (f->tmpl_inst || !cls->sd->bases.empty()))) {
             u32 sym = f->lazy->bindings[i].first;
             Vec<Type*> bs;
             if (k > 0 || !f->tmpl_inst)
@@ -6913,6 +6931,12 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
                 const TemplateDef* own = cls->sd->tmpl ? cls->sd->tmpl : cls->sd->spec_of;
                 if (own && is(Tok::Ident) && peek().sym == own->name
                     && (peek(1).kind == Tok::LParen || peek(1).kind == Tok::LBrace)) {
+                    next();
+                    base_ty = cls;
+                } else if (is(Tok::Ident) && cls->sd->name && peek().sym == cls->sd->name && cls->sd->user_class
+                           && (peek(1).kind == Tok::LParen || peek(1).kind == Tok::LBrace)
+                           && !find_field_any(cls, peek().sym)) {
+                    // (A delegating constructor defined out of the class's namespace: lookup does not find the name.)
                     next();
                     base_ty = cls;
                 } else if (is(Tok::Ident) && peek().sym == cls->sd->name && peek(1).kind == Tok::ColonColon
@@ -7029,7 +7053,7 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
                         if (fpack) tk[0].sym = interner().intern(String(interner().name(cls->sd->field_pack)) + std::to_string(i));
                         pos_ = append_tokens(tk, tk.empty() ? Token() : tk.back());
                         one_init();
-                        if (!is(Tok::Eof)) fatal(peek().loc(), "this pack expansion is not supported by FTLC yet");
+                        if (!is(Tok::Eof)) fatal(peek().loc(), "this pack expansion is not supported by forked-super-fast-comp yet");
                     }
                     pos_ = after;
                 } else {
@@ -7368,7 +7392,7 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
     }
     dtor_live_mark_ = track_members ? live_mark : SIZE_MAX;
     Func* sv_dtor_fn = exchange(dtor_fn_, f->method == S_dtor && !synthesized ? f : nullptr);
-    if (f->attrs & FnAttr::Naked) fatal(f->loc, "naked member functions are not supported by FTLC yet");
+    if (f->attrs & FnAttr::Naked) fatal(f->loc, "naked member functions are not supported by forked-super-fast-comp yet");
     if (!synthesized) outer->list().push_back(function_block(fn_depth));
     dtor_fn_ = sv_dtor_fn;
     dtor_live_mark_ = SIZE_MAX;
@@ -9091,7 +9115,7 @@ Expr* Parser::variant_visit(Expr* f, Expr* v, SrcLoc loc) {
         } else {
             Vec<Expr*> a{alt};
             Entry fake{EntryKind::Func, 1, fobj->fn, 0};
-            if (fobj->kind != ExprKind::FuncRef) fatal(loc, "this visitor is not supported by FTLC yet");
+            if (fobj->kind != ExprKind::FuncRef) fatal(loc, "this visitor is not supported by forked-super-fast-comp yet");
             usize n = 0;
             for (Func* o = fobj->fn; o; o = o->next_overload) n += !o->hidden_in;
             if (n > 1 && !in_runtime())
@@ -9124,8 +9148,7 @@ Expr* Parser::variant_visit(Expr* f, Expr* v, SrcLoc loc) {
     }
     Var* res = nullptr;
     if (!is_void && !rt->is_scalar()) {
-        res = prvalue_temp(rt, loc);
-        if (rt->is_class()) temp_dtor(res);
+        res = owned_temp(rt, loc);
     }
     Expr* chain = nullptr;
     for (usize i = calls.size(); i-- > 0;) {

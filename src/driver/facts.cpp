@@ -310,7 +310,7 @@ void write(const String& path, const Module& m, int level) {
         if (next.empty()) break;
         for (Reached& x : next) x.to = std::move(x.now);
     }
-    String out = "{\"ftlc_facts\": 1, \"opt\": " + std::to_string(level) + ", \"functions\": [";
+    String out = "{\"forked_super_fast_comp_facts\": 1, \"opt\": " + std::to_string(level) + ", \"functions\": [";
     bool first_fn = true;
     for (usize k = 0; k < n; ++k) {
         if (!recs[k]) continue;

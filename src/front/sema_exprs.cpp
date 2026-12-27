@@ -428,7 +428,7 @@ Vec<Expr*> Parser::pack_varargs(Vec<Expr*> args, usize fixed, SrcLoc loc) {
         } else if (cxx() && x->ty->is_class()) {
             seq = comma(seq, assign(slot, cast(addr_of(materialize(x)), long_type)));
         } else {
-            fatal(x->loc, "a variadic argument of type '{}' is not supported by FTLC yet",
+            fatal(x->loc, "a variadic argument of type '{}' is not supported by forked-super-fast-comp yet",
                   Types::display(x->ty));
         }
         all = reversed ? comma(seq, all) : comma(all, seq);
@@ -760,6 +760,9 @@ __attribute__((noinline)) void Parser::brace_narrowing_check(Expr* x, const Type
     else if (n == 2)
         fatal(x->loc, "narrowing conversion of a constant from '{}' to '{}' in a braced initializer",
               Types::display(x->ty), Types::display(to));
+    else if (n == 1 && lex_options.strict_std && !bit_field_fits(x, to))
+        fatal(x->loc, "narrowing conversion from '{}' to '{}' in a braced initializer", Types::display(x->ty),
+              Types::display(to));
     else if (n == 1 && warn_on(Warn::Narrowing) && !bit_field_fits(x, to))
         warning(Warn::Narrowing, x->loc, "narrowing conversion from '{}' to '{}' in a braced initializer",
                 Types::display(x->ty), Types::display(to));
@@ -2869,6 +2872,13 @@ Expr* Parser::member(Expr* base, const Field& f, u32 off) {
         e->ty = Types::qual(f.ty, cv);
     }
     e->in_union |= f.in_union;
+    // Another member can have stored a code address (or a function's number as data) here.
+    if (e->in_union && f.ty->kind == TypeKind::Ptr && f.ty->base && f.ty->base->kind == TypeKind::Func && !f.ty->mem_of
+        && !in_runtime()) {
+        String k = sig_key(f.ty->base);
+        fp_cast_from_[String()].insert(k);
+        fp_raw_.insert(std::move(k));
+    }
     e->bit_width = f.bit_width;
     e->bit_offset = f.bit_offset;
     return e;

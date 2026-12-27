@@ -42,8 +42,8 @@ static const char* __ftl_mac_path(long path, char* buf) {
     return __darwin__NSGetExecutablePath(buf, &n) ? p : buf;
   }
   if (strncmp(p, "/dev/shm/", 9) || strchr(p + 9, '/') || strlen(p) > 1000) return p;
-  memcpy(buf, "/tmp/ftlc-shm.", 14);
-  memcpy(buf + 14, p + 9, strlen(p) - 8);
+  memcpy(buf, "/tmp/forked-super-fast-comp-shm.", 32);
+  memcpy(buf + 32, p + 9, strlen(p) - 8);
   return buf;
 }
 

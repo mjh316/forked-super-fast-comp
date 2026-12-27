@@ -114,7 +114,7 @@ Expr* Parser::func_address(Func* f, SrcLoc loc) {
         return int_lit(-1, ptr(vt), loc);
     if (f->runtime && !in_runtime())
         if (StringView n = interner().name(f->name); n == "setjmp" || n == "sigsetjmp")
-            fatal(loc, "taking the address of '{}' (to call it through a pointer) is not supported by FTLC yet: call "
+            fatal(loc, "taking the address of '{}' (to call it through a pointer) is not supported by forked-super-fast-comp yet: call "
                        "it directly",
                   n);
     i64 id = func_id(f, vt);
@@ -633,14 +633,23 @@ Type* Parser::member_fn_type(Func* f, Type* cls) {
     return mt;
 }
 
+// The static member function of type fty among the overloads that e = &C::f names.
+Func* Parser::static_overload_for(const Expr* e, Type* fty) {
+    auto it = mfp_overloads_.find(e);
+    if (it == mfp_overloads_.end()) return nullptr;
+    for (Func* s : it->second.all)
+        if (s->is_static && !s->inst_of && (deduce_ret_now(s), same_or_drops_nx(own_fn_type(s), fty))) return s;
+    return nullptr;
+}
+
 Expr* Parser::resolve_member_fn_pointer(Expr* e, Type* to) {
     if (mfp_overloads_.empty()) return e;
     auto it = mfp_overloads_.find(e);
     if (it == mfp_overloads_.end()) return e;
     if (!to->mem_of) {
+        if (Func* s = static_overload_for(e, to->base)) return use(s), func_address(s, e->loc);
         for (Func* s : it->second.all)
-            if (s->is_static && !s->inst_of && (deduce_ret_now(s), same_type(s->ty, to->base))) return use(s), func_address(s, e->loc);
-            else if (s->static_lambda && func_has_type(s, to->base)) return closure_to_fn_ptr(s->cls, own_fn_type(s), e->loc);
+            if (s->static_lambda && func_has_type(s, to->base)) return closure_to_fn_ptr(s->cls, own_fn_type(s), e->loc);
         Type* cls = it->second.cls;
         u32 name = it->second.all.empty() ? it->second.name : it->second.all[0]->method;
         Func* best = nullptr;
@@ -720,7 +729,7 @@ Expr* Parser::apply_member_ptr(Expr* obj, bool via_ptr, Expr* pm, SrcLoc loc) {
     if (op->ty->is_class()) {
         Expr* c = user_conversion(op, ptr(mt->mem_of));
         if (!c) c = user_conversion(op, ptr(qual(mt->mem_of, Type::cv_const)));
-        if (!c) fatal(loc, "->* on a class object is not supported by FTLC yet");
+        if (!c) fatal(loc, "->* on a class object is not supported by forked-super-fast-comp yet");
         op = rvalue(c);
     }
     if (op->ty->kind != TypeKind::Ptr || !op->ty->base->is_class())
@@ -1006,7 +1015,7 @@ Expr* Parser::call_through_pointer(Expr* fp, Type* fty, Vec<Expr*>& args, SrcLoc
         for (Expr* x : args) {
             x = promote_vararg(decay(x));
             if (!x->ty->is_scalar())
-                fatal(x->loc, "FTLC does not support a struct, union, long double, complex or __int128 argument through a "
+                fatal(x->loc, "forked-super-fast-comp does not support a struct, union, long double, complex or __int128 argument through a "
                               "pointer to a function without a prototype");
             ps.push_back(x->ty->is_float() ? double_type : x->ty->is_ptr() ? ptr(void_type) : x->ty->size > 4 ? long_type : int_type);
             a.push_back(cast(x, ps.back()));
@@ -1605,10 +1614,10 @@ void Parser::warn_fp_casts() {
                    return g.first->name == s.fn->name && sig_key(visible_func_type(g.first)) == tk;
                }))
             continue;
-        diag_note("FTLC calls through a pointer of another function type only when both signatures are scalar: "
+        diag_note("forked-super-fast-comp calls through a pointer of another function type only when both signatures are scalar: "
                   "at most six integer and eight floating-point arguments, not variadic");
         warning(Warn::FunctionPointerCast, s.loc,
-                "a call through this pointer does not reach '{}' in FTLC and returns 0",
+                "a call through this pointer does not reach '{}' in forked-super-fast-comp and returns 0",
                 String(interner().name(s.fn->name)));
     }
 }

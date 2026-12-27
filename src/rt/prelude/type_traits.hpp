@@ -1062,6 +1062,32 @@ template <class A, class B, class O, class R = less<>, class P1 = identity, clas
 template <class It, class C = typename iterator_traits<It>::iterator_category> struct __ftl_rev_cat {
   using type = conditional_t<is_base_of_v<random_access_iterator_tag, C>, random_access_iterator_tag, C>;
 };
+template <class I> decltype(auto) __ftl_deref_move(const I& i) {
+  if constexpr (__builtin_ftl_lvalue(*i)) return static_cast<remove_reference_t<decltype(*i)>&&>(*i);
+  else return *i;
+}
+template <class I> concept __ftl_adl_imove = (is_class_v<I> || is_enum_v<I>) && requires(const I& i) { iter_move(i); };
+template <class I> constexpr bool __ftl_imove_nx() {
+  if constexpr (__ftl_adl_imove<I>) return noexcept(iter_move(declval<const I&>()));
+  else return noexcept(*declval<const I&>());
+}
+template <class I> decltype(auto) __ftl_imove(const I& i) noexcept(__ftl_imove_nx<I>()) {
+  if constexpr (__ftl_adl_imove<I>) return iter_move(i);
+  else return __ftl_deref_move(i);
+}
+template <class T, unsigned long N> T&& __ftl_imove(T (&a)[N]) noexcept { return static_cast<T&&>(*a); }
+template <class I> using iter_rvalue_reference_t =
+    conditional_t<__builtin_ftl_xvalue(__ftl_imove(declval<I&>())),
+                  conditional_t<__builtin_ftl_const_obj(__ftl_imove(declval<I&>())),
+                                conditional_t<__builtin_ftl_vol_obj(__ftl_imove(declval<I&>())),
+                                              const volatile remove_cvref_t<decltype(__ftl_imove(declval<I&>()))>&&,
+                                              const remove_cvref_t<decltype(__ftl_imove(declval<I&>()))>&&>,
+                                conditional_t<__builtin_ftl_vol_obj(__ftl_imove(declval<I&>())),
+                                              volatile remove_cvref_t<decltype(__ftl_imove(declval<I&>()))>&&,
+                                              remove_reference_t<decltype(__ftl_imove(declval<I&>()))>&&>>,
+                  conditional_t<__builtin_ftl_lvalue(__ftl_imove(declval<I&>())),
+                                remove_reference_t<decltype(__ftl_imove(declval<I&>()))>&,
+                                decltype(__ftl_imove(declval<I&>()))>>;
 template <class It> struct __ftl_rit_ref { using type = void; using rv = void; };
 template <class It> requires requires(It& i) { *i; } struct __ftl_rit_ref<It> {
   using type = iter_reference_t<It>;
@@ -1318,7 +1344,7 @@ template <class It> struct basic_const_iterator : __ftl_bci_cat<It> {
   constexpr const auto* operator->() const
     requires(is_lvalue_reference_v<iter_reference_t<It>> && same_as<remove_cvref_t<iter_reference_t<It>>, value_type>) {
     if constexpr (contiguous_iterator<It>) return to_address(__i);
-    else return addressof(*__i);
+    else return std::addressof(*__i);
   }
   constexpr basic_const_iterator& operator++() { ++__i; return *this; }
   constexpr void operator++(int) { ++__i; }
@@ -1381,7 +1407,7 @@ template <class It, class S>
 class common_iterator {
   struct __proxy {
     iter_value_t<It> __v;
-    constexpr const iter_value_t<It>* operator->() const noexcept { return addressof(__v); }
+    constexpr const iter_value_t<It>* operator->() const noexcept { return std::addressof(__v); }
   };
   struct __postfix {
     iter_value_t<It> __v;
@@ -1397,12 +1423,12 @@ class common_iterator {
   constexpr common_iterator(S s) : __s(static_cast<S&&>(s)), __k(1) {}
   template <class I2, class S2> requires(convertible_to<const I2&, It> && convertible_to<const S2&, S>)
   constexpr common_iterator(const common_iterator<I2, S2>& o) : __k(o.__k) {
-    if (__k) construct_at(addressof(__s), o.__s);
-    else construct_at(addressof(__i), o.__i);
+    if (__k) construct_at(std::addressof(__s), o.__s);
+    else construct_at(std::addressof(__i), o.__i);
   }
   constexpr common_iterator(const common_iterator& o) : __k(o.__k) {
-    if (__k) construct_at(addressof(__s), o.__s);
-    else construct_at(addressof(__i), o.__i);
+    if (__k) construct_at(std::addressof(__s), o.__s);
+    else construct_at(std::addressof(__i), o.__i);
   }
   template <class I2, class S2>
     requires(convertible_to<const I2&, It> && convertible_to<const S2&, S> && assignable_from<It&, const I2&>
@@ -1417,12 +1443,12 @@ class common_iterator {
     }
     __destroy();
     __k = o.__k;
-    if (__k) construct_at(addressof(__s), o.__s);
-    else construct_at(addressof(__i), o.__i);
+    if (__k) construct_at(std::addressof(__s), o.__s);
+    else construct_at(std::addressof(__i), o.__i);
   }
   constexpr void __destroy() {
-    if (__k) destroy_at(addressof(__s));
-    else destroy_at(addressof(__i));
+    if (__k) destroy_at(std::addressof(__s));
+    else destroy_at(std::addressof(__i));
   }
   constexpr ~common_iterator() { __destroy(); }
   constexpr decltype(auto) operator*() { return *__i; }
@@ -1433,7 +1459,7 @@ class common_iterator {
                  || constructible_from<iter_value_t<It>, iter_reference_t<It>>))
   {
     if constexpr (is_pointer_v<It> || requires(const It& i) { i.operator->(); }) return __i;
-    else if constexpr (is_reference_v<iter_reference_t<It>>) { auto&& t = *__i; return addressof(t); }
+    else if constexpr (is_reference_v<iter_reference_t<It>>) { auto&& t = *__i; return std::addressof(t); }
     else return __proxy{*__i};
   }
   constexpr common_iterator& operator++() { ++__i; return *this; }
@@ -1602,6 +1628,16 @@ template <class T> struct __ftl_vec_members {
       __p = __realloc(__p, __n, __block((long)n));
       __cap = (long)n;
     }
+  }
+  // reserve() for an empty vector: no element to move, so T need not be movable.
+  void __reserve_empty(unsigned long n) {
+    if (n > max_size()) throw length_error("cannot create std::vector larger than max_size()");
+    if ((long)n <= __cap) return;
+    if (n > (1UL << 30) / sizeof(T)) __ftl_alloc_guard((long)n, (long)sizeof(T));
+    T* d = __block((long)n);
+    free(__p);
+    __p = d;
+    __cap = (long)n;
   }
   T* erase(const T* f, const T* l) {
     long at = f - __p, n = l - f;

@@ -53,7 +53,7 @@ void Parser::outer_auto_use(Var* v, SrcLoc loc) {
 
 Expr* Parser::use_var(Var* v, SrcLoc loc) {
     if (!asm_end_labels_.empty() && contains(asm_end_labels_, v))
-        fatal(loc, "file-scope asm: label '{}' marks the end of the data before it: not supported by FTLC yet",
+        fatal(loc, "file-scope asm: label '{}' marks the end of the data before it: not supported by forked-super-fast-comp yet",
               String(interner().name(v->name)));
     if (v->tls_dyn || v->tls_undef) {
         Func* lazy = tls_lazy_func(loc);
@@ -396,7 +396,7 @@ Expr* Parser::lambda_expr(SrcLoc loc) {
     if (deduce && fty->base != decltype_auto_ret_ && fty->base != auto_ref_ret_) fty->base = auto_ret_;
     for (Var* p : params)
         if (p->ty == auto_ret_ || p->ty->kind == TypeKind::Void)
-            fatal(p->loc.line ? p->loc : loc, "parameter '{}' of this generic lambda is not supported by FTLC yet",
+            fatal(p->loc.line ? p->loc : loc, "parameter '{}' of this generic lambda is not supported by forked-super-fast-comp yet",
                   String(interner().name(p->name)));
     last_ret_cv_ = lambda_ret_cv(fty->base, trailing_ret_, decl_cv);
     Func* f = make_method(st, S_operator_call, fty, params, false);
@@ -428,6 +428,7 @@ Expr* Parser::lambda_expr(SrcLoc loc) {
     f->params = params;
     f->locals.clear();
     push_scope();
+    if (depth() > 1 && any_of(params, [](const Var* p) { return p->dflt_pos != 0; })) outer_local_names(lambda_dflt_names_[f]);
     declare_params(f, params, L->self);
     for (auto& [sym, tv] : init_vars) declare(sym, EntryKind::Var, tv, 0, loc);
     usize enclosing = lambdas_.size();
@@ -521,6 +522,23 @@ void Parser::lambda_isa(Func* f, const Func* outer, usize from, usize to) {
     else if (a.isa) prog_.fn_isa[f] |= a.isa;
 }
 
+// The local names around a lambda that its body or default arguments can use wherever they are read: not variables.
+void Parser::outer_local_names(Vec<Pair<u32, Entry>>& out) {
+    for (u32 d = max<u32>(floor_, 1); d <= depth(); ++d)
+        for (u32 sym : scopes_[d])
+            if (const Entry* e = lookup(sym);
+                e && e->depth == d
+                && (e->kind != EntryKind::Var || static_cast<Var*>(e->p)->global
+                    || static_cast<Var*>(e->p)->const_init))
+                out.push_back({sym, *e});
+            else if (e && e->depth == d && !constexpr_image_of_.empty())
+                if (auto it = constexpr_image_of_.find(static_cast<Var*>(e->p)); it != constexpr_image_of_.end()) {
+                    Entry x = *e;
+                    x.p = it->second;
+                    out.push_back({sym, x});
+                }
+}
+
 Expr* Parser::generic_lambda(LambdaCtx* L, Vec<Pair<u32, Var*>>& init_vars, SrcLoc loc, TemplateDef* td) {
     Type* st = L->cls;
     GenericLambda* g = arena().make<GenericLambda>();
@@ -545,19 +563,7 @@ Expr* Parser::generic_lambda(LambdaCtx* L, Vec<Pair<u32, Var*>>& init_vars, SrcL
     g->outer_cls = cur_class_;
     g->ns = cur_ns_;
     if (fn_ && fn_->lazy && in_body_of(fn_)) g->outer_bindings = fn_->lazy->bindings;
-    for (u32 d = max<u32>(floor_, 1); d <= depth(); ++d)
-        for (u32 sym : scopes_[d])
-            if (const Entry* e = lookup(sym);
-                e && e->depth == d
-                && (e->kind != EntryKind::Var || static_cast<Var*>(e->p)->global
-                    || static_cast<Var*>(e->p)->const_init))
-                g->outer_names.push_back({sym, *e});
-            else if (e && e->depth == d && !constexpr_image_of_.empty())
-                if (auto it = constexpr_image_of_.find(static_cast<Var*>(e->p)); it != constexpr_image_of_.end()) {
-                    Entry x = *e;
-                    x.p = it->second;
-                    g->outer_names.push_back({sym, x});
-                }
+    outer_local_names(g->outer_names);
     for (auto& [d, u] : block_usings_)
         if (d >= floor_) g->outer_usings.push_back(u);
     for (auto& [d, u] : lib_usings_)

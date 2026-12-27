@@ -1,3 +1,3 @@
-d96ce0133e300e34057f94f55175a9a70082a6b1c10c94e02341930501706ed0  ftlc-x64-linux
-eaae4cc88da279d7fe7de334fa319db9f7894cb66ed5baff9ef3321a84620832  ftlc-a64-linux
-88cfb2dabbf52027c4efb241ab5e1bbd5c8d5e209f6cbd8a6661e43d4f5239d2  ftlc-a64-macos
+2ee548bea95e6e796e298c4a60c41fce80cd9542e6deaf63a04acfb7abb7bd9b  forked-super-fast-comp-x64-linux
+24c2cc6f0b98b1fdd6cb0fd6ba0d63e4a3346167c2fd2da19ed8c90e46ef32ca  forked-super-fast-comp-a64-linux
+9c060e1500a5262a2126b5562802931f03984d69cde8b1dfd97a3233915b8bb7  forked-super-fast-comp-a64-macos

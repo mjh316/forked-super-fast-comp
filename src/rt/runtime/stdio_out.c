@@ -141,7 +141,7 @@ void __ftl_prof_thread_exit(unsigned long* c, unsigned long* total, long n) {
 }
 unsigned long __ftl_auxval(unsigned long type);
 void __ftl_prof_write(const char* desc, long d, unsigned long* total, long n, const char* path) {
-  const char* env = getenv("FTLC_PROFILE");
+  const char* env = getenv("FORKED_SUPER_FAST_COMP_PROFILE");
   if (env && *env && !__ftl_auxval(23)) path = env;
   long size = d + n * 8, got = 0, k, pl = strlen(path);
   if (pl > 4096) return;

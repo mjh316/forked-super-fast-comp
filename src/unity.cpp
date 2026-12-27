@@ -37,8 +37,8 @@
 #include "plugin/collect.cpp"
 #include "plugin/load.cpp"
 #include "plugin/emit.cpp"
-#if defined(FTLC_PLUGINS)
-#include "ftlc_plugins.inc"
+#if defined(FORKED_SUPER_FAST_COMP_PLUGINS)
+#include "forked_super_fast_comp_plugins.inc"
 #endif
 #include "front/explain_std.cpp"
 #include "front/diagnose.cpp"

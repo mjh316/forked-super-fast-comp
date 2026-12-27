@@ -202,7 +202,7 @@ void write_executable(const char* path, LinkImage& img, IR::Module& m) {
     for (usize i = 0; i < m.globals.size(); ++i)
         if (m.globals[i].tls && glob_live[i]) {
             if (m.globals[i].align > 4096)
-                fatal("thread-local '%s' is aligned to %u bytes: ftlc supports at most 4096", m.globals[i].name.c_str(),
+                fatal("thread-local '%s' is aligned to %u bytes: forked-super-fast-comp supports at most 4096", m.globals[i].name.c_str(),
                       m.globals[i].align);
             tls_align = max(tls_align, m.globals[i].align);
         }

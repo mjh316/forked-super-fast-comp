@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>FTLC in the browser</title>
-<meta name="claude:search" content="A C and C++ playground that runs the FTLC compiler as WebAssembly inside the page. Type a program, set compiler options, arguments and standard input, then compile and run it with no server. Output is live in a truecolor terminal, so full-screen terminal animations such as the ray-traced black hole example play. A code editor beside a results pane, white with ultramarine. Similar to an online compiler or Compiler Explorer.">
+<html lang="en"><head><meta charset="utf-8"><title>forked-super-fast-comp in the browser</title>
+<meta name="claude:search" content="A C and C++ playground that runs the forked-super-fast-comp compiler, a modified version of FTLC, as WebAssembly inside the page. Type a program, set compiler options, arguments and standard input, then compile and run it with no server. Output is live in a truecolor terminal, so full-screen terminal animations such as the ray-traced black hole example play. A code editor beside a results pane, white with ultramarine. Similar to an online compiler or Compiler Explorer.">
 <meta name="viewport" content="width=device-width">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono&family=Spectral:wght@500&display=swap">
 <style>
@@ -8,7 +8,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;padding:24px max(4vw,16px) 40px;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
-main,header{max-width:1240px;margin:auto}
+main,header,footer{max-width:1240px;margin:auto}
 h1{font:500 clamp(30px,4.5vw,44px)/1.05 Spectral,Georgia,serif;margin:0 0 6px}
 header p{margin:0 0 18px;color:var(--soft);max-width:68ch}
 #bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:14px}
@@ -31,9 +31,10 @@ progress{width:100%;accent-color:var(--key)}
 canvas{width:100%;display:block;border-radius:6px;background:#000}
 [hidden]{display:none!important}
 main.wide{grid-template-columns:minmax(0,1fr)}main.wide>div:last-child{order:-1}
+footer{margin-top:20px;font-size:14px;color:var(--soft)}a{color:var(--key)}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}#code{height:46vh}}
 </style></head><body>
-<header><h1>FTLC in the browser</h1>
+<header><h1>forked-super-fast-comp in the browser</h1>
 <p>The compiler is running in this page as WebAssembly. Nothing you type is sent anywhere.</p>
 <div id="bar">
 <label>Example<select id="example"></select></label>
@@ -46,18 +47,20 @@ main.wide{grid-template-columns:minmax(0,1fr)}main.wide>div:last-child{order:-1}
 <label>Standard input<textarea id="stdin" spellcheck="false"></textarea></label>
 <label>Program arguments<input id="args" spellcheck="false" autocomplete="off"></label></div>
 <div><div id="status" role="status">Loading the compiler</div><progress id="load" max="1" value="0"></progress><canvas id="screen" tabindex="0" role="img" aria-label="The program's terminal screen" hidden></canvas><pre id="out" tabindex="0" aria-label="Output"></pre></div></main>
+<footer><span id="version"></span>A modified version of <a href="https://rysana.com/ftlc">FTLC</a> by Rysana, Inc., not made or endorsed by Rysana. <a href="https://github.com/mjh316/forked-super-fast-comp/blob/master/LICENSE">MIT license</a>.</footer>
 <script src="examples.js"></script>
 <script src="terminal.js"></script>
 <script>{
 const $ = id => document.getElementById(id), fields = ['example', 'lang', 'opt', 'term', 'code', 'stdin', 'args'];
-const compilerSize = 22581079, outputLimit = 200000;
+const compilerSize = 22669338, outputLimit = 200000;
+const name = 'forked-super-fast-comp', env = { FORKED_SUPER_FAST_COMP_NOCACHE: '1' };
 let compiler, worker, cancel, terminal;
 
 $('example').innerHTML = examples.map((e, i) => `<option value="${i}">${e.name}</option>`).join('');
 const show = i => { const e = examples[i]; $('code').value = e.code; $('lang').value = e.lang; $('stdin').value = e.stdin ?? ''; $('args').value = e.args ?? ''; $('opt').value = e.options ?? '-O3'; };
-const save = () => { try { localStorage.ftlc = JSON.stringify(Object.fromEntries(fields.map(f => [f, $(f).value]))); } catch {} };
+const save = () => { try { localStorage.playground = JSON.stringify(Object.fromEntries(fields.map(f => [f, $(f).value]))); } catch {} };
 show(0);
-try { for (const [f, v] of Object.entries(JSON.parse(localStorage.ftlc))) if (fields.includes(f)) $(f).value = v; } catch {}
+try { for (const [f, v] of Object.entries(JSON.parse(localStorage.playground ?? localStorage.ftlc))) if (fields.includes(f)) $(f).value = v; } catch {}
 // A link to #name opens that example.
 const linked = () => { const i = examples.findIndex(e => e.id && '#' + e.id === location.hash); if (i >= 0) $('example').value = i, show(i), save(); return i >= 0; };
 linked();
@@ -118,7 +121,7 @@ async function run() {
   const file = 'main.' + $('lang').value, ms = t => Math.max(1, Math.round(t)) + ' ms';
   try {
     $('status').textContent = 'Compiling';
-    const c = await job({ module: compiler, args: ['ftlc', file, ...words('opt'), '-o', 'a.wasm'], env: { FTLC_NOCACHE: '1' },
+    const c = await job({ module: compiler, args: [name, file, ...words('opt'), '-o', 'a.wasm'], env,
                           files: { [file]: $('code').value }, want: '/a.wasm' });
     if (c.error) throw c.error;
     if (c.code || !c.file) { $('status').textContent = `Did not compile (${ms(c.ms)})`; return; }
@@ -139,7 +142,7 @@ $('code').onkeydown = e => {
 };
 
 (async () => {
-  const reply = await fetch('ftlc.wasm');
+  const reply = await fetch(name + '.wasm');
   if (!reply.ok) throw `HTTP ${reply.status}`;
   const parts = [];
   let got = 0;
@@ -152,6 +155,9 @@ $('code').onkeydown = e => {
   }
   compiler = await WebAssembly.compile(await new Blob(parts).arrayBuffer());
   $('load').remove();
+  open();
+  await job({ module: compiler, args: [name, '--version'], env });
+  $('version').textContent = ($('out').textContent.match(/ (\d+\.\S+)/)?.[1] ?? '').replace(/^./, 'Version $&') + '. ';
   await run();
 })().catch(e => $('status').textContent = `The compiler did not load: ${e.message ?? e}`);
 }</script></body></html>

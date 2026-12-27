@@ -324,6 +324,15 @@ static Vec<Token> marker_call(Token at, u32 mark, const Vec<Token>& args, bool a
 
 static void place_vector_size(Vec<Token>& t, usize from, usize& w, usize i, Token at, const Vec<Token>& b, u32 mark) {
     Vec<Token> ins = marker_call(at, mark, b);
+    // (More attributes can follow this one before the declarator ends.)
+    static const u32 attr = interner().intern("__attribute__"), attr2 = interner().intern("__attribute");
+    while (i + 1 < t.size() && t[i].kind == Tok::Ident && (t[i].sym == attr || t[i].sym == attr2) && t[i + 1].kind == Tok::LParen) {
+        int d = 0;
+        for (++i; i < t.size(); ++i)
+            if (t[i].kind == Tok::LParen) ++d;
+            else if (t[i].kind == Tok::RParen && --d == 0) break;
+        ++i;
+    }
     bool after_declarator = w > from && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack)
         && i < t.size()
         && (t[i].kind == Tok::Semi || t[i].kind == Tok::Assign || t[i].kind == Tok::Comma || t[i].kind == Tok::RParen);
@@ -507,7 +516,7 @@ static i64 gnu_mode_bytes(const Token& mt) {
     i64 n = m == "QI" || m == "byte" ? 1 : m == "HI" ? 2 : m == "SI" ? 4
         : m == "DI" ? 8 : m == "word" || m == "pointer" || m == "unwind_word" ? target_ptr_size : m == "TI" ? 16 : 0;
     if (!n)
-        fatal(mt.loc(), "machine mode '{}' in attribute 'mode' is not supported by FTLC yet", m);
+        fatal(mt.loc(), "machine mode '{}' in attribute 'mode' is not supported by forked-super-fast-comp yet", m);
     return n;
 }
 static void check_init_priority(const Token& n) {
@@ -691,12 +700,19 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                 && (n.empty() || n[0].kind == Tok::IntLit)) {
                 i64 a = n.empty() ? 16 : n[0].ival;
                 if (a <= 0 || (a & (a - 1))) fatal(at.loc(), "requested alignment %lld is not a power of 2", (long long)a);
-                if (a > 4096) fatal(at.loc(), "a function alignment above 4096 is not supported by FTLC yet");
+                if (a > 4096) fatal(at.loc(), "a function alignment above 4096 is not supported by forked-super-fast-comp yet");
                 fn_align = max(fn_align, u32(a));
             }
         } else {
             bool prefix = leads_decl();
-            if (!prefix && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack) && one_of_several(after)) {
+            auto after_body = [&] {   // struct {...} x alignas(n): there is no declaration start to move it to
+                for (usize k = w; k > from; --k)
+                    if (Tok kd = t[k - 1].kind; kd == Tok::RBrace) return cxx;
+                    else if (kd == Tok::Semi || kd == Tok::LBrace || kd == Tok::Comma || kd == Tok::Assign) break;
+                return false;
+            };
+            if (!prefix && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack)
+                && (one_of_several(after) || after_body())) {
                 for (Token x : marker_call(at, sym_alignas_mark, arg, true)) {
                     if (x.sym == sym_alignas_mark) x.sym = sym_decl_align_mark;
                     t[w++] = x;
@@ -1329,10 +1345,42 @@ bool Parser::unseen_exact(const void* p) const {
     });
 }
 
+// A template sees what the unit it stands in sees; only tokens added after the program's have no unit.
+bool Parser::unplaced_inst() const {
+    return pos_ >= prog_end_ && (class_inst_depth_ || (fn_ && fn_->inst_depth));
+}
+// Whether only other units declare e. Lookup prefers any other entry, but still takes e when there is none.
+bool Parser::entry_unseen(const Entry& e) const {
+    if (!e.unit || e.unit == tu_count_ + 1 || matching_decl_ || pos_ < tu_start_ || unplaced_inst() || in_runtime()
+        || tu_count_ >= parse_setup.unit_reads->size())
+        return false;
+    return !e.read || !reads_have((*parse_setup.unit_reads)[tu_count_], e.read);
+}
+// The entry a declaration may repeat: it can be another unit's.
+const Entry* Parser::lookup_prior(u32 sym, i64 ns) {
+    Override sv(matching_decl_, true);
+    return ns >= 0 ? lookup_in(u32(ns), sym) : lookup(sym);
+}
+// After a declaration of sym in ns, the tokens before at: when it only repeated another unit's, this unit has it too.
+void Parser::declared_again(u32 sym, EntryKind kind, u32 ns, usize at) {
+    if (!view_filter_ || !cxx() || in_runtime() || depth() != 0 || class_body_depth_ != 0 || sym >= table_.size()) return;
+    const Entry* unseen = nullptr;
+    for (const Entry& e : table_[sym]) {
+        if (e.kind != kind || e.ns != ns || e.depth != 0 || e.rt || e.member || !e.unit) continue;
+        if (!entry_unseen(e)) return;
+        unseen = &e;
+    }
+    if (!unseen) return;
+    Entry again = *unseen;
+    again.unit = u32(tu_count_ + 1), again.read = read_of_line(toks_[at ? at - 1 : 0].loc().line);
+    forget_lookup(sym);
+    table_[sym].push_back(again);
+    scopes_[0].push_back(sym);
+}
 bool Parser::ns_view_hides(u64 id) const {
     if (id < ns_view_seen_.size() && ns_view_seen_[id] == tu_count_ + 1) return false;
     if (view_hides(ns_view_key(id))) return true;
-    if (pos_ >= tu_start_ && !class_inst_depth_ && !(fn_ && fn_->inst_depth)) {
+    if (pos_ >= tu_start_ && !unplaced_inst()) {
         if (id >= ns_view_seen_.size()) ns_view_seen_.resize(nss_.size());
         ns_view_seen_[id] = u32(tu_count_ + 1);
     }
@@ -1340,8 +1388,8 @@ bool Parser::ns_view_hides(u64 id) const {
 }
 bool Parser::fn_view_hides(Func* f) {
     if (f->view_exact) [[unlikely]]
-        return pos_ < tu_start_ || class_inst_depth_ || (fn_ && fn_->inst_depth) ? f->exact_older : unseen_exact(f);
-    if (pos_ < tu_start_ || class_inst_depth_ || (fn_ && fn_->inst_depth) || in_runtime()) return false;
+        return pos_ < tu_start_ || unplaced_inst() ? f->exact_older : unseen_exact(f);
+    if (pos_ < tu_start_ || unplaced_inst() || in_runtime()) return false;
     Vec<Pair<u32, u32>>& v = tu_view_decls_.find(f)->second;
     if (v.back().first == tu_count_) return false;
     if (view_hides(f)) return true;
@@ -1349,7 +1397,7 @@ bool Parser::fn_view_hides(Func* f) {
     return false;
 }
 bool Parser::view_hides(const void* p, bool enums) const {
-    if (pos_ < tu_start_ || class_inst_depth_ || (fn_ && fn_->inst_depth) || in_runtime() || !cxx()
+    if (pos_ < tu_start_ || unplaced_inst() || in_runtime() || !cxx()
         || tu_count_ >= parse_setup.unit_reads->size())
         return false;
     const auto& views = enums ? tu_view_enums_ : tu_view_decls_;
@@ -1434,7 +1482,11 @@ void Parser::end_translation_unit() {
                     *tail = nullptr;
                 }
                 if (kept) st[i].p = kept, st[i].kind = EntryKind::Func;
-                else st.erase(st.begin() + i);
+                else {
+                    if (cxx() && st[i].kind != EntryKind::Func && st[i].kind != EntryKind::Namespace)
+                        ended_names_[sym].push_back(st[i]);
+                    st.erase(st.begin() + i);
+                }
                 break;
             }
     }

@@ -398,6 +398,15 @@ bool diag_line_in_system_header(u32 line) {
     if (f != last) last = f, last_real = real_path(f);
     return !last_real.empty() && under(last_real);
 }
+static Vec<String> compiled_files;
+void diag_set_compiled_files(Vec<String> files) { compiled_files = std::move(files); }
+static bool line_already_compiled(u32 line) {
+    if (compiled_files.empty()) return false;
+    const char* f;
+    u32 l;
+    map_line(line, &f, &l, false);
+    return std::ranges::contains(compiled_files, StringView(f));
+}
 bool diag_line_in_header(u32 line) {
     const char* f;
     u32 l;
@@ -635,7 +644,7 @@ void diag_summary() {
     fix_hint(out);
     out += '\n';
     if (d.warning_errors)
-        out += String(s.bold) + "ftlc: " + s.reset + (d.werror ? "all" : "some")
+        out += String(s.bold) + "forked-super-fast-comp: " + s.reset + (d.werror ? "all" : "some")
             + " warnings being treated as errors\n";
     put_stderr(out);
     d.printed = 0;
@@ -659,7 +668,8 @@ DIAG_ENTRIES(error, (SrcLoc loc,), (loc,))
 static void warning_text(Warn w, SrcLoc loc, const Message& m) {
     DiagState& d = diag_state();
     u8 level = warn_on(w) && soft_depth == 0 ? pragma_level(w, loc) : PragmaIgnored;
-    if (level == PragmaIgnored || (level == PragmaNone && !d.enabled[int(w)]) || diag_line_in_system_header(loc.line)) {
+    if (level == PragmaIgnored || (level == PragmaNone && !d.enabled[int(w)]) || diag_line_in_system_header(loc.line)
+        || (w != Warn::Odr && line_already_compiled(loc.line))) {
         d.pend = Pending{};
         return;
     }
@@ -724,11 +734,11 @@ void report_worker_fatal() {
 [[noreturn]] static void internal_error(StringView what) {
     diag_drain_held();
     std::fprintf(stderr,
-                 "ftlc: internal compiler error: %.*s\nThis is a bug in FTLC. Report it: https://rysana.com/ftlc/issues\n",
+                 "forked-super-fast-comp: internal compiler error: %.*s\nThis is a bug in forked-super-fast-comp. Report it: https://github.com/mjh316/forked-super-fast-comp/issues\n",
                  int(what.size()), what.data());
     if constexpr (host_is_experimental)
-        std::fprintf(stderr, "experimental: FTLC on %s is not yet tested like x86-64 Linux; "
-                             "see https://rysana.com/ftlc\n",
+        std::fprintf(stderr, "experimental: forked-super-fast-comp on %s is not yet tested like x86-64 Linux; "
+                             "see https://github.com/mjh316/forked-super-fast-comp\n",
                      experimental_host_name);
     std::fflush(nullptr);
     _exit(4);

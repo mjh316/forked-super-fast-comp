@@ -402,7 +402,7 @@ bool write_atomically(const String& given, const String& data) {
     String path = real_path(given.c_str());
     struct stat st;
     if (path.empty() || stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || !(st.st_mode & 0222)) return false;
-    String tmp = path + ".ftlc-fix." + std::to_string(getpid()) + ".tmp";
+    String tmp = path + ".forked-super-fast-comp-fix." + std::to_string(getpid()) + ".tmp";
     int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
     if (fd < 0) return false;
     bool ok = write_all(fd, data) == 0 && fchmod(fd, st.st_mode & 07777) == 0 && fsync(fd) == 0;
@@ -444,7 +444,7 @@ void fix_hint(String& out) {
     FixState& f = fix_state();
     if (f.mode != FixMode::Off || f.fixes.empty()) return;
     const Style& s = palette();
-    out += String(s.dim) + "; " + s.reset + s.bold + "ftlc --fix" + s.reset + s.dim + " fixes "
+    out += String(s.dim) + "; " + s.reset + s.bold + "forked-super-fast-comp --fix" + s.reset + s.dim + " fixes "
         + std::to_string(f.fixes.size()) + s.reset;
 }
 
@@ -582,7 +582,7 @@ void diag_fix_finish() {
             + (nfiles == 1 ? " file" : " files")
                          : String("no fixes to apply");
     msgs +=
-        String(s.bold) + "ftlc --fix" + (f.mode == FixMode::DryRun ? "-dry-run" : "") + ": " + s.reset + sum + "\n";
+        String(s.bold) + "forked-super-fast-comp --fix" + (f.mode == FixMode::DryRun ? "-dry-run" : "") + ": " + s.reset + sum + "\n";
     std::fflush(stderr);
     if (!diff.empty()) {
         std::fwrite(diff.data(), 1, diff.size(), stdout);

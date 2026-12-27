@@ -17,6 +17,7 @@ Stmt* Parser::mk_stmt(StmtKind k, SrcLoc loc) {
 Stmt* Parser::expr_stmt(Expr* e, SrcLoc loc) {
     Stmt* s = mk_stmt(StmtKind::Expr, loc);
     s->expr = e ? e : int_lit(0, int_type, loc);
+    if (!fn_ || fn_ == global_init_) s->in_library = in_runtime();
     return s;
 }
 
@@ -326,7 +327,7 @@ Stmt* Parser::asm_stmt(SrcLoc loc) {
                 t = x64, known = true;
                 break;
             }
-    if (!known) fatal(loc, "inline assembly for target {} is not supported by FTLC yet",
+    if (!known) fatal(loc, "inline assembly for target {} is not supported by forked-super-fast-comp yet",
                       target_name());
     auto reg_of = [&](const Operand& op) -> String {
         const Operand* q = &op;
@@ -386,7 +387,7 @@ Stmt* Parser::asm_stmt(SrcLoc loc) {
         }
         return seq;
     };
-    auto unsupported = [&] { fatal(loc, "inline assembly template \"{}\" is not supported by FTLC yet",
+    auto unsupported = [&] { fatal(loc, "inline assembly template \"{}\" is not supported by forked-super-fast-comp yet",
                                    tmpl); };
     if (!labels.empty()) return asm_blob(tmpl, outs, ins, clobbers, labels, loc);
     if ((t == "mov %%rsp,%0" || t == "movq %%rsp,%0")
@@ -584,7 +585,7 @@ Stmt* Parser::asm_blob(
             return x;
         }
         bool gpr = false, mem = false, imm = false, xmm = false;
-        if (c == "t" || c == "u") fatal(loc, "FTLC does not support the x87 asm constraints 't' and 'u'");
+        if (c == "t" || c == "u") fatal(loc, "forked-super-fast-comp does not support the x87 asm constraints 't' and 'u'");
         for (usize k = 0; k < c.size(); ++k) switch (c[k]) {
                 case 'a': x.reg = 0; break;
                 case 'c': x.reg = 1; break;
@@ -922,7 +923,7 @@ void Parser::define_asm_functions() {
                     StringView n = interner().name(f->name);
                     warning(Warn::AsmFnPtr, f->loc,
                             "'{}' is defined by assembly that calls or jumps indirectly and is "
-                            "given a function pointer: FTLC function pointers are ids, not code addresses",
+                            "given a function pointer: forked-super-fast-comp function pointers are ids, not code addresses",
                             n);
                     break;
                 }
@@ -968,21 +969,21 @@ void Parser::resolve_asm_symbols(AsmFile& af) {
     };
     auto check = [&](const Target& t, char kind, const String& name) {
         if (t.c_fn && kind != 'j')
-            fatal(where, "assembly: the address of function '{}' (FTLC function pointers are not code addresses: "
+            fatal(where, "assembly: the address of function '{}' (forked-super-fast-comp function pointers are not code addresses: "
                   "asm may call a C function, not take its address)", name);
         if (t.fn && kind != 'j' && kind != 'r')
-            fatal(where, "assembly: FTLC does not support the absolute address of code label '{}' of another file "
-                  "(FTLC places each function itself)", name);
+            fatal(where, "assembly: forked-super-fast-comp does not support the absolute address of code label '{}' of another file "
+                  "(forked-super-fast-comp places each function itself)", name);
         if (t.var && kind == 'j') fatal(where, "assembly: a jump or call to data '{}'", name);
         if (t.c_fn && t.fn->ty->variadic)
-            fatal(where, "assembly: a call of variadic function '{}' (FTLC passes the extra arguments its own way, "
+            fatal(where, "assembly: a call of variadic function '{}' (forked-super-fast-comp passes the extra arguments its own way, "
                   "not in SysV's registers)", name);
         auto scalar = [](const Type* p) {
             return p->kind <= TypeKind::Ptr || (p->kind == TypeKind::Ref && !p->copy_in);
         };
         if (t.c_fn && (!scalar(t.fn->ty->base) || !std::ranges::all_of(t.fn->ty->params, scalar)))
             fatal(where, "assembly: a call of '{}', which takes or returns a class, a structure or a 128-bit or x87 "
-                  "value (FTLC passes those its own way, not as SysV does)", name);
+                  "value (forked-super-fast-comp passes those its own way, not as SysV does)", name);
         if (t.var && (kind == 't') != t.var->tls)
             fatal_printf(where, kind == 't' ? "assembly: '%s@tpoff' of an object that is not thread-local"
                                       : "assembly: thread-local '%s' is addressed by its offset only ('%s@tpoff')",
@@ -1018,7 +1019,7 @@ void Parser::resolve_asm_symbols(AsmFile& af) {
         }
         Target t = target(d.sym);
         if (t.missing) continue;
-        if (t.fn) fatal(at, "assembly: the address of code '{}' in data (FTLC function pointers are not code addresses)", d.sym);
+        if (t.fn) fatal(at, "assembly: the address of code '{}' in data (forked-super-fast-comp function pointers are not code addresses)", d.sym);
         if (d.width != 8)
             fatal(at, "assembly: the address of '%s' needs 8 bytes (.quad), not %d", d.sym.c_str(), d.width);
         check(t, 'q', d.sym);
@@ -1057,7 +1058,7 @@ Stmt* Parser::naked_body(Func* f) {
         expect(Tok::Semi);
         text += "\n";
     }
-    if constexpr (!target_is_x64) fatal(loc, "naked functions for target {} are not supported by FTLC yet",
+    if constexpr (!target_is_x64) fatal(loc, "naked functions for target {} are not supported by forked-super-fast-comp yet",
                                         target_name());
     String out;
     asm_directives(text, loc);
@@ -1812,7 +1813,7 @@ Stmt* Parser::local_decl() {
                 group->list().push_back(expr_stmt(pre, dloc));
             if (cxx() && ds.align > ty->align && ty->kind != TypeKind::Void && ty->kind != TypeKind::Func)
                 ty = aligned_type(ty, ds.align);
-            declare(name, EntryKind::Type, typedef_type(ty), c_const ? Entry::c_const_typedef : 0, dloc);
+            declare(name, EntryKind::Type, typedef_type(ty), c_const ? Entry::c_const_typedef : c_typedef_value(ty), dloc);
         } else if (ty->kind == TypeKind::Func) {
             if (!cxx() && is(Tok::LBrace)) fatal_unsupported(dloc, Unsupported::nested_functions);
             if (cxx() && is(Tok::LBrace) && !in_runtime()) [[unlikely]]
@@ -2868,6 +2869,7 @@ bool Parser::starts_decl() {
         usize k = paren_close(1) + 1;
         while (peek(k).kind == Tok::ColonColon && peek(k + 1).kind == Tok::Ident) k += 2;
         Tok a = peek(k).kind;
+        if (usize e = a == Tok::Lt ? angle_end(pos_ + k) : 0; e && toks_[e].kind == Tok::LParen) return false;   // a call
         return a == Tok::Ident || a == Tok::Star || a == Tok::Amp || a == Tok::AmpAmp || a == Tok::KwConst
             || a == Tok::ColonColon || (a == Tok::Lt && k > paren_close(1) + 1);
     }
@@ -2980,6 +2982,8 @@ bool Parser::starts_decl() {
                   && (a2 == Tok::Assign || a2 == Tok::LBrace || a2 == Tok::Semi || a2 == Tok::Comma || a2 == Tok::Colon
                       || a2 == Tok::LBrack || a2 == Tok::LParen))
                 && !(peek(k).kind == Tok::Star && (peek(k + 1).kind == Tok::Star || peek(k + 1).kind == Tok::KwConst))
+                && !(peek(k).kind == Tok::Star && (peek(k + 1).kind == Tok::Amp || peek(k + 1).kind == Tok::AmpAmp)
+                     && a2 == Tok::Ident && (peek(k + 3).kind == Tok::Colon || peek(k + 3).kind == Tok::Assign))
                 && !(peek(k + 1).kind == Tok::LParen && (peek(k + 2).kind == Tok::Star
                     || (peek(k + 2).kind == Tok::Ident && peek(k + 3).kind == Tok::ColonColon)) && [&] {
                        usize sv = pos_, end = pos_ + k;
@@ -3895,7 +3899,7 @@ Stmt* Parser::statement_inner() {
                     }
                     static_init_ = was;
                     if (is(Tok::Ellipsis) && wide_case_.contains(s))
-                        fatal(peek().loc(), "FTLC does not support case ranges wider than 64 bits");
+                        fatal(peek().loc(), "forked-super-fast-comp does not support case ranges wider than 64 bits");
                     if (accept(Tok::Ellipsis) && !case_range()) return nullptr;
                 } else if (is_case) {
                     s->case_value = const_int(label());
@@ -4541,7 +4545,7 @@ Stmt* Parser::range_for_over(Stmt* s, DeclSpec& ds, Type* decl_ty, u32 name, Src
         }
         if (pre) data = comma(pre, data);
     } else {
-        fatal_printf(loc, rt->is_class() ? "range-for over '%s' is not supported by FTLC yet"
+        fatal_printf(loc, rt->is_class() ? "range-for over '%s' is not supported by forked-super-fast-comp yet"
                                   : "invalid range expression of type '%s': it has no begin() and end()",
               Types::display(rt).c_str());
     }

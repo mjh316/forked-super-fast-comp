@@ -1,0 +1,1 @@
+namespace a { namespace d { class document; struct user { document* p; int go(document& x); }; class document : public user { public: int v = 3; int get() const { return v; } }; } int take(d::document& x); }

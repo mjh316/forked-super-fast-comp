@@ -8,7 +8,7 @@
 #include <vector>
 int main(int argc, char**) {
     if (argc > 9) throw std::invalid_argument("too many arguments");
-    std::vector<std::string> lines = {"key = value", "# comment", "name=ftlc", "bad line"};
+    std::vector<std::string> lines = {"key = value", "# comment", "name=forked-super-fast-comp", "bad line"};
     std::regex kv(R"(^\s*(\w+)\s*=\s*(.*)$)", std::regex::ECMAScript | std::regex::icase);
     std::smatch m;
     int found = 0;

@@ -358,8 +358,10 @@ struct Entry {
     i64 value;
     u32 ns = 0;
     u32 seq = 0;
+    u32 unit = 0;   // with several units: the one that declared it, from 1 (0: not kept)
+    u32 read = 0;   // the header read it stands in, if any
 
-    static constexpr i64 c_const_typedef = 2;
+    static constexpr i64 c_const_typedef = 2, c_enum_typedef = 3;   // (1: the tag of a defined C enum)
     Entry() = default;
     Entry(EntryKind k, u32 d, void* ptr, i64 v, bool in_rt = false, u32 n = 0, bool mem = false, bool std = false)
         : kind(k), rt(in_rt), member(mem), in_std(std), depth(d), p(ptr), value(v), ns(n) {}
@@ -684,6 +686,8 @@ class Parser {
     u32 stmt_expr_depth_ = 0;
     UnorderedMap<Func*, Function<void()>> late_lambdas_;
     UnorderedMap<Func*, Vec<Pair<u32, TArg>>> lambda_dflt_bindings_;
+    UnorderedMap<Func*, Vec<Pair<u32, Entry>>> lambda_dflt_names_;
+    void outer_local_names(Vec<Pair<u32, Entry>>& out);
     Vec<Type*> poly_classes_;
     usize poly_unit_start_ = 0;
     bool unit_member_defs_ = false;
@@ -991,6 +995,7 @@ class Parser {
     bool tt_arg_fits(const TParamDef& p, TemplateDef* a);
     TemplateDef* ttp_placeholder(const TParamDef& p, usize index) const;
     TemplateDef* template_name_arg();
+    TemplateDef* function_wrapper_template(bool move_only);
     TemplateDef* member_template_arg();
     bool bind_ttp(Type* pat, Type* at, Vec<TArg>& out, TBound& bound);
     TemplateDef* alias_of_template(TemplateDef* a);
@@ -1017,6 +1022,14 @@ class Parser {
     bool heads_another_spec(const TemplateDef* m, usize q, const TemplateDef* own, const TemplateDef* ct);
     bool primary_args_written(const TemplateDef* def) const;
     UnorderedMap<Type*, Pair<Type*, TemplateDef*>> nested_pending_;
+    UnorderedMap<usize, TemplateDef*> nested_inline_defs_;
+    bool defer_nested_body(Type* st, u32 name, bool packed);
+    const void* replaced_class_ = nullptr;
+    bool initializer_names_member(const StructDef* sd, const Field& f);
+    // The names that ended with an earlier file: its templates still find them when a later file instantiates them.
+    UnorderedMap<u32, Vec<Entry>> ended_names_;
+    const Entry* ended_name(u32 sym, i64 ns = -1) const;
+    UnorderedMap<u32, TemplateDef*> tu_prev_templates_;
     bool lazy_member_skip(StructDef* sd);
     struct LazySkip {
         u32 name = 0;
@@ -1086,6 +1099,7 @@ class Parser {
     }
     void bind_template_param(u32 sym, const TArg& a);
     void bind_template_params(const Vec<Pair<u32, TArg>>& b);
+    static int bound_by_class(Type* cls, const Pair<u32, TArg>& b);
     static const TArg& arg_at(const Vec<TArg>& args, usize i) { return args[i]; }
     static const TArg& arg_at(const Vec<Pair<u32, TArg>>& args, usize i) { return args[i].second; }
     template <class A> static void pair_params(const Vec<TParamDef>& ps, const Vec<A>& args, Vec<Pair<u32, TArg>>& out) {
@@ -1425,7 +1439,7 @@ class Parser {
     void note_tmpl_friends();
     bool var_template_decl(TemplateDef* td);
     bool member_var_template_def(TemplateDef* td);
-    bool earlier_unit_template(const TemplateDef* td) const;
+    bool earlier_unit_template(const TemplateDef* td);
     bool base_pack_pattern(Vec<Type*>& bases);
     Expr* var_template_ref(TemplateDef* td, SrcLoc loc);
     TemplateDef* member_var_template_ooc(TemplateDef* td, usize* init);
@@ -1708,6 +1722,7 @@ class Parser {
     Type* member_fn_type(Func* f, Type* cls);
     Func* member_fn_overload_for(Expr* e, Type* to);
     Expr* resolve_member_fn_pointer(Expr* e, Type* to);
+    Func* static_overload_for(const Expr* e, Type* fty);
     struct MfpSet {
         Type* cls;
         Vec<Func*> all;
@@ -3011,7 +3026,7 @@ class Parser {
     bool class_redefined(Type* st, SrcLoc loc);
     void skip_class_body();
     bool unit_defines_tag(u32 name);
-    bool tu_unit_defines_same(u32 name, usize pos);
+    bool tu_unit_defines_same(u32 name, usize pos, bool any = false);
     struct TuEnum {
         u32 key;
         Type* t;
@@ -3043,6 +3058,11 @@ class Parser {
     bool reads_have(const Vec<u32>& reads, u32 read) const;
     bool unseen_exact(const void* p) const;
     bool view_hides(const void* p, bool enums = false) const;
+    bool unplaced_inst() const;
+    bool entry_unseen(const Entry& e) const;
+    bool matching_decl_ = false;
+    const Entry* lookup_prior(u32 sym, i64 ns = -1);
+    void declared_again(u32 sym, EntryKind kind, u32 ns, usize at);
     bool fn_hidden(Func* f) { return f->view_kept && fn_view_hides(f); }
     bool fn_view_hides(Func* f);
     static const void* ns_view_key(u64 id) { return reinterpret_cast<const void*>(uptr(id) * 2 + 1); }
@@ -4830,7 +4850,7 @@ class Parser {
     Type* ordering_named(StringView n) {
         return ordering_type(n == "strong_ordering" ? 0 : n == "weak_ordering" ? 1 : 2);
     }
-    bool is_ordering_name(const Token& t) const;
+    bool is_ordering_name(const Token& t, int ns = qual_none) const;
     static bool lvalue_like(const Expr* e) { return e->is_lvalue() || (e->kind == ExprKind::Comma && e->lv_comma); }
     static bool c_literal_comma(const Expr* e) {
         return e->kind == ExprKind::Comma && e->b->kind == ExprKind::Var && e->b->var->is_temp
@@ -5028,7 +5048,7 @@ class Parser {
     bool templated_member(const Func* f) const;
     void using_member_templates(Type* cls, u32 name, Vec<TemplateDef*>& tds);
     bool via_using(const StructDef* sd, u32 name, const Type* base) const;
-    static void static_member_templates(Type* c, u32 name, Vec<TemplateDef*>& tds);
+    void static_member_templates(Type* c, u32 name, Vec<TemplateDef*>& tds);
     Expr* static_fn_ref(Vec<Func*>& cands, Vec<TemplateDef*>& tds, SrcLoc loc);
     Vec<TemplateDef*> first_base_member_templates(u32 name, bool static_only);
     Expr* primary_member_paths(const Token& id, const Entry* e, bool qualified, SrcLoc loc);
@@ -5321,6 +5341,18 @@ class Parser {
     const auto* enum_scope(const Type* t) const { auto d = enum_def(t); return d && d->defined ? &d->scope : nullptr; }
     const Vec<Pair<u32, i64>>* using_enum_scope(Type*& et);
     bool enum_is(const Type* t, bool EnumDef::* flag) const { auto d = enum_def(t); return d && d->*flag; }
+    // C keeps enum tags apart from typedef names; here both are entries, so a tag is told by its value or type.
+    bool typedef_enum(const Type* t) const { return enum_is(t, &EnumDef::c) || enum_is(t, &EnumDef::c_fwd); }
+    i64 c_typedef_value(const Type* t) const { return !cxx() && typedef_enum(t) ? Entry::c_enum_typedef : 0; }
+    bool c_tag_entry(const Entry& e) const {
+        return !cxx() && e.kind == EntryKind::Type && !e.rt
+            && (e.value == 1 || (e.value == 0 && typedef_enum(static_cast<const Type*>(e.p))));
+    }
+    Entry* c_enum_tag(u32 name) {
+        for (usize i = name < table_.size() ? table_[name].size() : 0; i-- > 0;)
+            if (c_tag_entry(table_[name][i])) return &table_[name][i];
+        return nullptr;
+    }
     bool c_enum(const Type* t) const { return !cxx() && enum_is(t, &EnumDef::c); }
     bool scoped_enum(const Type* t) const { return t->is_enum && enum_is(t, &EnumDef::scoped); }
     NameSlots no_slots_;

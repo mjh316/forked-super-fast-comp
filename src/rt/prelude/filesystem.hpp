@@ -4,13 +4,41 @@
 //@section filesystem
 namespace filesystem {
 using __str = string;
+// A path's elements: shared by the copies of an iterator, so that it++ copies none.
+template <class P> struct __path_parts {
+  struct __rep {
+    vector<P> v;
+    long refs = 1;
+  };
+  __rep* __r = nullptr;
+  __path_parts() noexcept {}
+  __path_parts(const __path_parts& o) noexcept : __r(o.__r) {
+    if (__r) __atomic_add_fetch(&__r->refs, 1, __ATOMIC_RELAXED);
+  }
+  __path_parts(__path_parts&& o) noexcept : __r(o.__r) { o.__r = nullptr; }
+  __path_parts& operator=(__path_parts o) noexcept {
+    __rep* t = __r;
+    __r = o.__r;
+    o.__r = t;
+    return *this;
+  }
+  ~__path_parts() {
+    if (__r && __atomic_sub_fetch(&__r->refs, 1, __ATOMIC_ACQ_REL) == 0) delete __r;
+  }
+  void push_back(P p) {
+    if (!__r) __r = new __rep;
+    __r->v.push_back(std::move(p));
+  }
+  unsigned long size() const noexcept { return __r ? __r->v.size() : 0; }
+  const P& operator[](unsigned long i) const { return __r->v[i]; }
+};
 template <class P> struct __path_iter {
   using iterator_category = bidirectional_iterator_tag;
   using value_type = P;
   using difference_type = long;
   using pointer = const P*;
   using reference = const P&;
-  vector<P> __v;
+  __path_parts<P> __v;
   unsigned long __i = 0;
   const P* __p = nullptr;
   const P& operator*() const { return __v[__i]; }
@@ -1078,8 +1106,19 @@ inline bool is_empty(const path& p, error_code& ec) {
   file_status s = status(p, ec);
   if (ec) return false;
   if (is_directory(s)) {
-    directory_iterator it(p, ec);
-    return !ec && it == directory_iterator();
+    DIR* d = ::opendir(p.c_str());
+    if (!d) {
+      __set_errno(ec);
+      return false;
+    }
+    bool empty = true;   // (one entry settles it: the rest is not read)
+    for (struct dirent* e; empty && (errno = 0, (e = ::readdir(d)));) {
+      const char* n = e->d_name;
+      empty = n[0] == '.' && (n[1] == 0 || (n[1] == '.' && n[2] == 0));
+    }
+    if (empty && errno) __set_errno(ec), empty = false;
+    ::closedir(d);
+    return empty;
   }
   return file_size(p, ec) == 0;
 }

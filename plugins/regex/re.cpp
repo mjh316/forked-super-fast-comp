@@ -1312,7 +1312,7 @@ void literal(const LiteralIn& in, Out& out) {
 
 }
 
-FTLC_PLUGIN(
+FORKED_SUPER_FAST_COMP_PLUGIN(
     {.name = "re", .support = Ftl::Plugins::Re::support, .literals = {"re"},
      .literal = Ftl::Plugins::Re::literal}
 );

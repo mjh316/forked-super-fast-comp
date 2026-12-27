@@ -101,7 +101,7 @@ void malloc_destroy_zone(malloc_zone_t* zone) {}
 void malloc_set_zone_name(malloc_zone_t* zone, const char* name) {}
 malloc_zone_t* malloc_default_zone(void) {
   static malloc_zone_t zone = {0, 0, __ftl_zone_size, malloc_zone_malloc, malloc_zone_calloc, malloc_zone_valloc,
-                               malloc_zone_free, malloc_zone_realloc, malloc_destroy_zone, "FTLC"};
+                               malloc_zone_free, malloc_zone_realloc, malloc_destroy_zone, "forked-super-fast-comp"};
   return &zone;
 }
 malloc_zone_t* malloc_create_zone(unsigned long start, unsigned flags) { return malloc_default_zone(); }

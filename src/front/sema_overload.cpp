@@ -940,10 +940,21 @@ bool Parser::list_fits_aggregate(Expr* a, Type* b) {
         if (Types::unqual(x->ty->base)->size != fe->size) return false;
     }
     for (const Field& f : sd->fields)
-        if (f.anon_of || f.bit_width || f.ty->kind == TypeKind::Array || f.ty->is_class()) return true;
-    if (a->args().size() > sd->fields.size()) return false;
-    for (usize i = 0; i < a->args().size(); ++i)
-        if (simple_elem_mismatch(a->args()[i], sd->fields[i].ty)) return false;
+        if (f.anon_of || f.bit_width || f.ty->kind == TypeKind::Array) return true;
+    for (usize i = 0; i < a->args().size(); ++i) {
+        if (i == sd->fields.size()) return false;
+        Expr* x = a->args()[i];
+        Type* ft = sd->fields[i].ty;
+        if (x->kind == ExprKind::Desig) return true;
+        if (!ft->is_class()) {
+            if (simple_elem_mismatch(x, ft)) return false;
+            if (x->kind != ExprKind::InitList && x->ty->is_class() && !in_runtime() && !converts(x, ft)) return false;
+            continue;
+        }
+        if (x->kind == ExprKind::InitList || in_runtime() || converts(x, ft)) continue;
+        // Its first member can take x (brace elision): what the rest of the list initializes is not known here.
+        return !has_user_ctor(ft) && !ft->sd->polymorphic && !ft->sd->fields.empty();
+    }
     return true;
 }
 
@@ -1428,6 +1439,7 @@ ConvSeq Parser::conv_seq(Func* f, Type* p, Expr* a, bool is_this, bool std_only,
                     from->lv_comma = true;
                     if (ConvSeq q2 = conv_seq(nullptr, to, from, false, true); q2.kind == ConvSeq::Standard) {
                         s.second = q2.rank;
+                        s.second_qual = q2.qual && !q2.ref;
                         if (q2.derived_to_base && !q2.mem_ptr) s.derived_to_base = true, s.from = q2.from, s.to = q2.to;
                         s.to_void_ptr = q2.to_void_ptr;
                     }
@@ -1576,6 +1588,8 @@ classify:
         Type* pt = unref(q);
         if (pt->mem_of && pt->kind == TypeKind::Ptr && pt->base->kind == TypeKind::Func)
             return member_fn_overload_for(a, pt) ? seq(ConvSeq::Standard, ConvSeq::Exact, Pointer) : bad;
+        if (pt->kind == TypeKind::Ptr && pt->base->kind == TypeKind::Func && static_overload_for(a, pt->base))
+            return seq(ConvSeq::Standard, ConvSeq::Exact, Pointer);
     }
     if (Type* fp = q->kind == TypeKind::Ref && ((q->pcv & Type::cv_const) || q->rref) ? q->base : q;
         cxx() && fp->kind == TypeKind::Ptr && fp->base->kind == TypeKind::Func && !fp->mem_of && is_captureless(at)) {
@@ -1996,6 +2010,8 @@ int Parser::compare_ics(const ConvSeq& x, const ConvSeq& y) {
                            : !y.user && x.to && y.to && x.to->is_struct() && (x.to == y.to || same_type(x.to, y.to));
         if (!same) return 0;
         if (x.second != y.second) return x.second < y.second ? 1 : -1;
+        if (x.user && x.second_qual != y.second_qual && x.derived_to_base == y.derived_to_base && x.to_void_ptr == y.to_void_ptr)
+            return x.second_qual ? -1 : 1;
         if (x.derived_to_base && y.derived_to_base && x.to && y.to && x.to->sd != y.to->sd)
             if (int o = is_base_of(y.to, x.to, nullptr) ? 1 : is_base_of(x.to, y.to, nullptr) ? -1 : 0) return o;
         if (x.ref && y.ref && x.rref != y.rref && x.func_lvalue && y.func_lvalue) return x.rref ? -1 : 1;
@@ -2629,7 +2645,11 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
     SavedSite sv = enter_site(f->is_ctor ? Site::Ctor : Site::Call, st.pos, use);
     push_floor_scope();
     cur_ns_ = f->ns;
-    if (f->lazy && !f->lazy->bindings.empty()) bind_template_params(f->lazy->bindings);
+    // A member template's own parameters hide the class's members: they are bound after enter_class_scope, below.
+    bool pop_names = false;
+    bool own_params = f->cls && f->tmpl_inst && f->lazy && !f->lazy->bindings.empty() && !f->cls->sd->is_closure;
+    if (own_params) {}
+    else if (f->lazy && !f->lazy->bindings.empty()) bind_template_params(f->lazy->bindings);
     else if (auto it = lambda_dflt_bindings_.find(f); it != lambda_dflt_bindings_.end())
         bind_template_params(it->second);
     usize end = pos + (toks_[pos].kind == Tok::Minus);
@@ -2643,6 +2663,16 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
     Type* lex = f->cls ? f->cls : keep ? nullptr : f->friend_of ? f->friend_of : f->hidden_in;
     while (lex && lex->sd->is_closure && lex->sd->closure_of && lex->sd->closure_of->cls) lex = lex->sd->closure_of->cls;
     if (lex) names_nothing ? class_scope_complete(lex) : enter_class_scope(lex);
+    if (own_params) {
+        push_scope();
+        for (const auto& b : f->lazy->bindings)
+            if (names_nothing || bound_by_class(lex, b) != 0) bind_template_param(b.first, b.second);
+    }
+    if (auto it = lambda_dflt_names_.find(f); it != lambda_dflt_names_.end()) {
+        push_scope();
+        for (const auto& [sym, e] : it->second) declare(sym, e.kind, e.p, e.value, {});
+        pop_names = true;
+    }
     if (lex || !keep) cur_class_ = lex, this_var_ = nullptr;
     if (!keep) body_class_ = nullptr;
     Override sv_fr(friend_class_, keep ? friend_class_ : nullptr), sv_init(init_class_, keep ? init_class_ : nullptr);
@@ -2656,6 +2686,8 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
     Expr* e = is(Tok::LBrace) && cxx() ? initializer() : assignment();
     default_arg_fn_ = sv_daf;
     if (params_scope) pop_scope();
+    if (pop_names) pop_scope();
+    if (own_params) pop_scope();
     pop_scope();
     restore(st);
     leave_site(sv);
