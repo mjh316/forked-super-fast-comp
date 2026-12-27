@@ -1,5 +1,5 @@
 const examples = [
-  { id: 'blackhole', name: 'Black hole (terminal)', lang: 'cpp', options: '-std=c++17 -O3 -ffast-math -pthread', code: String.raw`// blackhole.cpp - a real-time ray-traced black hole in your terminal.
+  { id: 'blackhole', name: 'Black hole (terminal)', lang: 'cpp', terminal: '240x75', options: '-std=c++17 -O3 -ffast-math -pthread', code: String.raw`// blackhole.cpp - a real-time ray-traced black hole in your terminal.
 //
 //   g++ -std=c++17 -O3 -ffast-math -pthread blackhole.cpp -o blackhole && ./blackhole
 //
@@ -7,11 +7,15 @@ const examples = [
 // Optional: ./blackhole 100   renders 100 frames, then exits.
 //
 // Every pixel is a photon traced backwards from the camera through curved
-// space. Units: Schwarzschild radius = 1. The photon path obeys
-//     a = -3/2 * h^2 * r_vec / r^5      (h = angular momentum)
-// which reproduces the exact Schwarzschild light-bending orbit equation.
+// space. Units: Schwarzschild radius = 1. A photon stays in one plane through
+// the hole, and with u = 1/r its path there obeys the exact orbit equation
+//     u'' = 3/2 * u^2 - u
+// The hole is round, so photons that leave the camera at the same angle from its
+// center bend the same way. Each frame traces one photon per angle, finely, and
+// every pixel then looks up where its own path meets the disk, or the sky.
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -60,20 +64,51 @@ constexpr float PI = 3.14159265f;
 constexpr float R_IN = 3.0f;    // innermost stable circular orbit
 constexpr float R_OUT = 10.5f;
 
-static float swirl(float r, float phi, float t) {
-    float a = (phi - t * 2.6f * std::pow(r, -1.5f)) / (2 * PI);   // Kepler rotation
+// Quick stand-ins for the slow math functions, right to about 0.001.
+template <int N> struct Curve {        // a function of x in [from, to], as a table
+    std::array<float, N + 2> y;
+    float from, scale;
+    template <class F> Curve(float from, float to, F f) : from(from), scale(N / (to - from)) {
+        for (int i = 0; i < N + 2; i++) y[i] = f(from + i / scale);
+    }
+    float operator()(float x) const {
+        x = std::clamp((x - from) * scale, 0.f, float(N));
+        int i = int(x);
+        return y[i] + (y[i + 1] - y[i]) * (x - i);
+    }
+};
+static float arctan2(float y, float x) {
+    float ax = std::fabs(x), ay = std::fabs(y), a = std::min(ax, ay) / (std::max(ax, ay) + 1e-20f), s = a * a;
+    float r = a * (0.99997726f + s * (-0.33262347f + s * (0.19354346f + s * (-0.11643287f + s * (0.05265332f - s * 0.01172120f)))));
+    if (ay > ax) r = PI / 2 - r;
+    if (x < 0) r = PI - r;
+    return y < 0 ? -r : r;
+}
+static float cosine(float x) {
+    x = x / (2 * PI);
+    x = 1 - 4 * std::fabs(x - std::floor(x + 0.5f));             // 1 at 0, -1 at half a turn
+    float s = x * x;
+    return x * (1.57079f + s * (-0.645921f + s * (0.0794877f - s * 0.0043578f)));
+}
+static const Curve<1024> kepler(R_IN, R_OUT, [](float r) { return 2.6f * std::pow(r, -1.5f); });
+static const Curve<1024> warmth(R_IN, R_OUT, [](float r) { return std::pow(R_IN / r, 0.75f); });
+static const Curve<1024> power(R_IN, R_OUT, [](float r) { return 2.3f * std::pow(R_IN / r, 1.6f); });
+static const Curve<1024> bell(0, 8, [](float x) { return std::exp(-x); });
+
+static float swirl(float r, float phi, float turned) {
+    float a = (phi - turned) / (2 * PI);                          // Kepler rotation
     return 0.6f * noise(a * 10, r * 2.6f, 10) + 0.4f * noise(a * 26, r * 6.5f, 26);
 }
 
 // Light emitted by the disk at p, for a photon travelling along dir (backwards).
 static V disk(V p, V dir, float r, float t, float& alpha) {
-    float phi = std::atan2(p.z, p.x);
+    float phi = arctan2(p.z, p.x);
     // Inner gas laps outer gas and would wind up forever, so crossfade two
     // copies of the pattern that periodically restart.
     constexpr float T = 24;
-    float c1 = std::fmod(t, T), c2 = std::fmod(t + T / 2, T);
-    float w = 1 - std::fabs(2 * c1 / T - 1);
-    float n = swirl(r, phi, c1) * w + swirl(r, phi + 2, c2) * (1 - w);
+    float c1 = t - T * std::floor(t / T), c2 = c1 < T / 2 ? c1 + T / 2 : c1 - T / 2;
+    float w = 1 - std::fabs(2 * c1 / T - 1), k = kepler(r);
+    float n = swirl(r, phi, c1 * k) * w + swirl(r, phi + 2, c2 * k) * (1 - w);
     n = std::clamp((n - 0.22f) * 1.8f, 0.f, 1.3f);
 
     float edge = std::clamp((r - R_IN) * 2.5f, 0.f, 1.f) * std::clamp((R_OUT - r) / 4.f, 0.f, 1.f);
@@ -83,59 +118,116 @@ static V disk(V p, V dir, float r, float t, float& alpha) {
     float v = std::sqrt(0.5f / (r - 1));
     V vel = V{-p.z / r, 0, p.x / r} * v;
     float g = std::sqrt(1 - 1.5f / r) / (1 + dot(vel, norm(dir)));
-    float heat = std::pow(R_IN / r, 0.75f) * g;
-    float I = 2.3f * std::pow(R_IN / r, 1.6f) * g * g * g * (0.25f + n);
+    float heat = warmth(r) * g;
+    float I = power(r) * g * g * g * (0.25f + n);
     return V{1.0f, 0.30f + 0.42f * heat, 0.06f + 0.50f * heat * heat} * I;
 }
 
 static V sky(V d) {
     V c{0.004f, 0.005f, 0.012f};
-    float band = std::exp(-14 * std::pow(d.y * 0.8f + d.x * 0.45f, 2.f));
+    float across = d.y * 0.8f + d.x * 0.45f, band = bell(14 * across * across);
     c = c + V{0.030f, 0.022f, 0.045f} * band;
     constexpr float S = 42;
     int x = int(std::floor(d.x * S)), y = int(std::floor(d.y * S)), z = int(std::floor(d.z * S));
     float h = hash(x, y, z);
     if (h > 0.985f - 0.02f * band) {
         V o = d * S - V{x + .5f, y + .5f, z + .5f};
-        float b = std::exp(-9 * dot(o, o)) * (0.3f + 1.6f * hash(y, z, x));
+        float b = bell(9 * dot(o, o)) * (0.3f + 1.6f * hash(y, z, x));
         float k = hash(z, x, y);
         c = c + V{0.75f + 0.25f * k, 0.85f, 1.0f - 0.3f * k} * b;
     }
     return c;
 }
 
-static V trace(V p, V v, float t) {
-    V col;
-    float T = 1;                       // light still getting through
-    V hv = cross(p, v);
-    float h2 = dot(hv, hv);
-    auto acc = [&](V q) {
-        float r2 = dot(q, q);
-        return q * (-1.5f * h2 / (r2 * r2 * std::sqrt(r2)));
+// The paths of photons that leave the camera, by the tangent of their angle from
+// the hole's center. A path is u = 1/r at evenly spaced angles around the hole.
+struct Paths {
+    static constexpr int ANGLES = 1024, STEPS = 400;
+    static constexpr float STEP = 3.6f * PI / STEPS;
+    struct Path {
+        int steps = 0;        // u is known up to here
+        bool escapes = false;
+        float exit = 0;       // the direction it leaves in
     };
-    for (int i = 0; i < 400; i++) {
-        float r = std::sqrt(dot(p, p));
-        if (r < 1.01f) return col;     // swallowed by the horizon
-        if (r > 32 && dot(p, v) > 0) break;
-        float dt = std::clamp(0.09f * (r - 0.6f), 0.03f, 1.4f);
-        V vm = v + acc(p) * (dt / 2);  // leapfrog
-        V q = p + vm * dt;
-        v = vm + acc(q) * (dt / 2);
-        if (p.y * q.y < 0) {           // crossed the disk plane
-            V m = p + (q - p) * (p.y / (p.y - q.y));
-            float rr = std::sqrt(dot(m, m));
-            if (rr > R_IN && rr < R_OUT) {
-                float a;
-                V e = disk(m, vm, rr, t, a);
-                col = col + e * (T * a);
-                T *= 1 - a;
-                if (T < 0.02f) return col;
+    std::array<Path, ANGLES + 1> path;
+    std::vector<float> u = std::vector<float>(size_t(ANGLES + 1) * (STEPS + 1));
+    float widest = 1;
+
+    const float* row(int i) const { return &u[size_t(i) * (STEPS + 1)]; }
+
+    void trace(float dist, float widest_) {
+        widest = widest_;
+        for (int i = 0; i <= ANGLES; i++) {
+            Path& p = path[i];
+            float* out = &u[size_t(i) * (STEPS + 1)];
+            float x = 1 / dist, dx = x / (widest * std::max(i, 1) / ANGLES);
+            p = {};
+            out[0] = x;
+            for (int k = 1; k <= STEPS; k++) {
+                auto f = [](float u) { return u * (1.5f * u - 1); };
+                constexpr float h = STEP;                         // one step of Runge-Kutta
+                float a1 = f(x), a2 = f(x + dx * (h / 2)), a3 = f(x + dx * (h / 2) + a1 * (h * h / 4)),
+                      a4 = f(x + dx * h + a2 * (h * h / 2));
+                float nx = x + h * dx + (a1 + a2 + a3) * (h * h / 6), ndx = dx + (a1 + 2 * a2 + 2 * a3 + a4) * (h / 6);
+                out[k] = std::min(nx, 1.f), p.steps = k;
+                if (nx > 1 / 1.01f) break;                        // swallowed by the horizon
+                if (nx < 1 / 32.f && ndx < 0) {                   // far away and leaving
+                    float part = (x - 1 / 32.f) / (x - nx);
+                    p.escapes = true;
+                    p.exit = (k - 1 + part) * h + std::atan2(1 / 32.f, -(dx + (ndx - dx) * part));
+                    break;
+                }
+                x = nx, dx = ndx;
             }
         }
-        p = q;
     }
-    return col + sky(norm(v)) * T;
+};
+static Paths paths;
+
+// The light along the path that leaves the camera at out from the hole's center
+// (a unit vector) in the direction side (another, across it), at an angle of tangent slope.
+static V trace(V out, V side, float slope, float t) {
+    float at = std::min(slope / paths.widest * Paths::ANGLES, Paths::ANGLES - 0.001f);
+    int i = int(at), near = i + (at - i > 0.5f);
+    const Paths::Path &p = paths.path[near], &a = paths.path[i], &b = paths.path[i + 1];
+    const float *ua = paths.row(i), *ub = paths.row(i + 1);
+
+    V col;
+    float T = 1;                       // light still getting through
+    // The path's plane cuts the disk's along a line through the hole: one crossing every half turn.
+    float c = side.y, s = -out.y;
+    if (s < 0) c = -c, s = -s;
+    float first = arctan2(s, c), len = 1 / std::sqrt(c * c + s * s + 1e-20f);
+    c *= len, s *= len;
+    for (float phi = first;; phi += PI, c = -c, s = -s) {
+        float k = phi / Paths::STEP;
+        int j = int(k);
+        if (j >= p.steps) break;
+        float f = k - j, u, du;
+        if (j < a.steps && j < b.steps) {
+            float x = ua[j] + (ub[j] - ua[j]) * (at - i), y = ua[j + 1] + (ub[j + 1] - ua[j + 1]) * (at - i);
+            u = x + (y - x) * f, du = y - x;
+        } else {
+            const float* x = paths.row(near);
+            u = x[j] + (x[j + 1] - x[j]) * f, du = x[j + 1] - x[j];
+        }
+        if (u < 1 / R_IN && u > 1 / R_OUT) {
+            float r = 1 / u, alpha;
+            V radial = out * c + side * s, around = side * c - out * s;
+            V e = disk(radial * r, radial * (-du / Paths::STEP) + around * u, r, t, alpha);
+            col = col + e * (T * alpha);
+            T *= 1 - alpha;
+            if (T < 0.02f) return col;
+        }
+    }
+    if (!p.escapes) return col;
+    float exit = a.escapes && b.escapes ? a.exit + (b.exit - a.exit) * (at - i) : p.exit;
+    return col + sky(out * cosine(exit) + side * cosine(exit - PI / 2)) * T;
 }
+
+static const Curve<4096> film(0, 6, [](float x) { return 1 - std::exp(-1.5f * x); });
+// Steep near black, so by the square root.
+static const Curve<4096> brightness(0, 1, [](float x) { return 255 * std::pow(x * x, 1 / 2.2f); });
 
 static volatile std::sig_atomic_t running = 1;
 static void stop(int) { running = 0; }
@@ -177,6 +269,9 @@ int main(int argc, char** argv) {
         V up = cross(right, fwd);
         float scale = std::max(1.0f / H, 1.45f / W);
 
+        paths.trace(dist, scale * std::hypot(W / 2.f, H / 2.f));
+        V away = fwd * -1.f;
+
         std::vector<V> img(size_t(W) * H);
         std::atomic<int> next{0};
         auto work = [&] {
@@ -186,10 +281,10 @@ int main(int argc, char** argv) {
                     for (int s = 0; s < 2; s++) {   // 2x antialiasing
                         float u = (x + 0.25f + 0.5f * s - W / 2.f) * scale;
                         float w = (H / 2.f - y - 0.25f - 0.5f * s) * scale;
-                        V q = trace(cam, norm(fwd + right * u + up * w), t);
+                        float slope = std::sqrt(u * u + w * w) + 1e-9f;
+                        V q = trace(away, (right * u + up * w) * (1 / slope), slope, t);
                         // Tone-map per sample so bright edges stay smooth.
-                        c = c + V{1 - std::exp(-1.5f * q.x), 1 - std::exp(-1.5f * q.y),
-                                  1 - std::exp(-1.5f * q.z)} * 0.5f;
+                        c = c + V{film(q.x), film(q.y), film(q.z)} * 0.5f;
                     }
                     img[size_t(y) * W + x] = c;
                 }
@@ -200,16 +295,23 @@ int main(int argc, char** argv) {
         for (auto& th : pool) th.join();
 
         // Upper half block: foreground = top pixel, background = bottom pixel.
-        std::string out = "\x1b[?2026h";            // synchronized update
+        std::string out;
+        out.reserve(size_t(W) * R * 42);
+        out = "\x1b[?2026h";                        // synchronized update
         if (C != pc || R != pr) out += "\x1b[2J";
         pc = C; pr = R;
         auto rgb = [](V c) {
-            auto b = [](float v) { return int(255 * std::pow(std::clamp(v, 0.f, 1.f), 1 / 2.2f)); };
+            auto b = [](float v) { return int(brightness(std::sqrt(v))); };
             return b(c.x) << 16 | b(c.y) << 8 | b(c.z);
         };
+        auto number = [&](int n) {
+            if (n > 99) out += char('0' + n / 100);
+            if (n > 9) out += char('0' + n / 10 % 10);
+            out += char('0' + n % 10);
+        };
         auto color = [&](int kind, int c) {
-            out += "\x1b[" + std::to_string(kind) + ";2;" + std::to_string(c >> 16) + ';' +
-                   std::to_string(c >> 8 & 255) + ';' + std::to_string(c & 255) + 'm';
+            out += kind == 38 ? "\x1b[38;2;" : "\x1b[48;2;";
+            number(c >> 16), out += ';', number(c >> 8 & 255), out += ';', number(c & 255), out += 'm';
         };
         for (int y = 0; y < R; y++) {
             out += "\x1b[" + std::to_string(y + 1) + ";1H";
@@ -223,7 +325,7 @@ int main(int argc, char** argv) {
         }
         out += "\x1b[0m\x1b[?2026l";
         put(out);
-        std::this_thread::sleep_until(t0 + std::chrono::milliseconds(33));
+        std::this_thread::sleep_until(t0 + std::chrono::microseconds(16667));
     }
     put("\x1b[0m\x1b[?25h\x1b[?1049l");             // restore the terminal
 }
@@ -281,11 +383,16 @@ static float rnd() {
     return float(s >> 8) / float(1 << 24);
 }
 
+// Four floats that the processor handles at once; the last one is unused.
+typedef float Quad __attribute__((vector_size(16)));
+static Quad quad(V v) { return Quad{v.x, v.y, v.z, 0}; }
+static V vec(Quad q) { return {q[0], q[1], q[2]}; }
+
 // ---- the picture: light adds up in a buffer with twice the resolution of the screen ----
 
 static int W, H;          // of the buffer
 static float zoom;        // buffer pixels per unit at distance 1
-static std::vector<V> light;
+static std::vector<Quad> light;
 static V eye, ex, ey, ez; // the camera and its axes
 
 static V view(V p) { p = p - eye; return {dot(p, ex), dot(p, ey), dot(p, ez)}; }
@@ -294,9 +401,9 @@ static void splat(float x, float y, V c) {
     int i = int(std::floor(x)), j = int(std::floor(y));
     if (i < 0 || j < 0 || i >= W - 1 || j >= H - 1) return;
     float u = x - i, v = y - j;
-    V* p = &light[size_t(j) * W + i];
-    p[0] += c * ((1 - u) * (1 - v)), p[1] += c * (u * (1 - v));
-    p[W] += c * ((1 - u) * v), p[W + 1] += c * (u * v);
+    Quad* p = &light[size_t(j) * W + i];
+    Quad q = quad(c), low = q * v, high = q - low, a = high * u, b = low * u;
+    p[0] += high - a, p[1] += a, p[W] += low - b, p[W + 1] += b;
 }
 // Water swallows red first, and everything in the end.
 static V through_water(V c, float z) {
@@ -461,20 +568,26 @@ struct Jelly {
             }
         }
         // Frilled arms: ribbons that ripple.
+        constexpr int N = 15;
+        const int SUB = px > 40 ? 7 : px > 22 ? 5 : 4;
+        struct Slice { float width; V color; };
+        std::array<Slice, (N - 1) * 7> slice;
+        for (int i = 0; i < (N - 1) * SUB; i++) {
+            float s = float(i) / ((N - 1) * SUB);
+            slice[i] = {R * 0.21f * std::pow(1 - s, 0.8f) * std::min(1.f, 0.35f + 5 * s),
+                        mix(core, skin, 0.35f + 0.5f * s) * ((0.13f + 0.75f * wave(1 + 1.9f * s)) * std::pow(1 - s, 0.6f))};
+        }
         for (int k = 0; k < ARMS; k++) {
             const auto& p = arm[k].p;
-            constexpr int N = 15;
-            const int SUB = px > 40 ? 7 : px > 22 ? 5 : 4;
             V edge[2];
             for (int i = 0; i < (N - 1) * SUB; i++) {
                 int j = i / SUB;
                 float f = float(i % SUB) / SUB, s = float(i) / ((N - 1) * SUB);
                 V q = mix(p[j], p[j + 1], f), d = norm(p[j + 1] - p[j]);
                 V a = norm(cross(d, side + front * 0.3f)), b = cross(d, a);
-                float twist = s * 7 + k * 1.3f + t * 0.5f, width = R * 0.21f * std::pow(1 - s, 0.8f) * std::min(1.f, 0.35f + 5 * s);
+                float twist = s * 7 + k * 1.3f + t * 0.5f, width = slice[i].width;
                 V across = a * sine(twist + TAU / 4) + b * sine(twist), up = b * sine(twist + TAU / 4) - a * sine(twist);
-                float w = wave(1 + 1.9f * s), fade = std::pow(1 - s, 0.6f);
-                V c = mix(core, skin, 0.35f + 0.5f * s) * ((0.13f + 0.75f * w) * fade);
+                V c = slice[i].color;
                 for (int e = 0; e < 2; e++) {
                     float sign = e ? 1.f : -1.f, frill = sine(s * 62 + t * 2.2f + k + e * 1.7f);
                     V o = q + across * (sign * width * (1 + 0.25f * frill)) + up * (0.45f * width * frill);
@@ -485,16 +598,13 @@ struct Jelly {
             }
         }
         // Tentacles, each a thread with beads of light.
-        for (int k = 0; k < TENTACLES; k++) {
-            const auto& p = tentacle[k].p;
-            V last;
-            for (int i = 0; i < 22; i++) {
-                float s = i / 21.f, fade = std::pow(1 - s, 0.8f) + 0.05f;
-                V c = mix(skin, core, 0.25f + 0.3f * s) * (fade * (0.34f + 2.6f * wave(1 + 2 * s)));
-                if (i) line(p[i - 1], p[i], last, c, 0.022f * R);
-                last = c;
-            }
+        std::array<V, 22> thread;
+        for (int i = 0; i < 22; i++) {
+            float s = i / 21.f, fade = std::pow(1 - s, 0.8f) + 0.05f;
+            thread[i] = mix(skin, core, 0.25f + 0.3f * s) * (fade * (0.34f + 2.6f * wave(1 + 2 * s)));
         }
+        for (const auto& rope : tentacle)
+            for (int i = 1; i < 22; i++) line(rope.p[i - 1], rope.p[i], thread[i - 1], thread[i], 0.022f * R);
     }
 };
 
@@ -512,24 +622,33 @@ static void sea(float t) {   // one value for each pixel of the screen: deep wat
             float a = s / (2.3f - v) * 9 + 0.6f;           // shafts fan out from one point above
             float ray = sine(a * 2.1f + t * 0.10f) + sine(a * 3.7f - t * 0.16f) + 0.7f * sine(a * 7.9f + t * 0.23f);
             ray = std::max(0.f, ray * 0.4f);
-            V* p = &light[size_t(y) * W + x];
-            p[0] = p[1] = p[W] = p[W + 1] = base + V{0.006f, 0.050f, 0.070f} * (ray * ray * v * v * 0.8f);
+            Quad* p = &light[size_t(y) * W + x];
+            p[0] = p[1] = p[W] = p[W + 1] = quad(base + V{0.006f, 0.050f, 0.070f} * (ray * ray * v * v * 0.8f));
         }
     }
 }
 
 // Bright things glow into their surroundings: three passes of a blur, on a quarter-size copy.
+static std::vector<Quad> halo;
+static int halo_width, halo_height;
 static void bloom() {
-    static std::vector<V> a, b;
+    static std::vector<Quad> a, b;
     int w = W / 4, h = H / 4;
-    a.assign(size_t(w) * h, {}), b.assign(size_t(w) * h, {});
-    for (int y = 0; y < h * 4; y++)
-        for (int x = 0; x < w * 4; x++) a[size_t(y / 4) * w + x / 4] += light[size_t(y) * W + x] * (1 / 16.f);
+    a.assign(size_t(w) * h, Quad{}), b.assign(size_t(w) * h, Quad{});
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            Quad sum{};
+            for (int j = 0; j < 4; j++) {
+                const Quad* p = &light[size_t(4 * y + j) * W + 4 * x];
+                sum += p[0] + p[1] + p[2] + p[3];
+            }
+            a[size_t(y) * w + x] = sum * (1 / 16.f);
+        }
     int r = std::max(1, H / 90);
     for (int pass = 0; pass < 3; pass++) {
-        auto blur = [r](const std::vector<V>& from, std::vector<V>& to, int n, int step, int lines, int stride) {
+        auto blur = [r](const std::vector<Quad>& from, std::vector<Quad>& to, int n, int step, int lines, int stride) {
             for (int l = 0; l < lines; l++) {
-                V sum;
+                Quad sum{};
                 auto at = [&](int i) { return from[size_t(l) * stride + size_t(std::clamp(i, 0, n - 1)) * step]; };
                 for (int i = -r; i <= r; i++) sum += at(i);
                 for (int i = 0; i < n; i++) {
@@ -540,13 +659,15 @@ static void bloom() {
         };
         blur(a, b, w, 1, h, w), blur(b, a, h, w, w, 1);
     }
-    for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++) {
-            float fx = std::clamp((x + 0.5f) / 4 - 0.5f, 0.f, w - 1.001f), fy = std::clamp((y + 0.5f) / 4 - 0.5f, 0.f, h - 1.001f);
-            int i = int(fx), j = int(fy);
-            const V* p = &a[size_t(j) * w + i];
-            light[size_t(y) * W + x] += mix(mix(p[0], p[1], fx - i), mix(p[w], p[w + 1], fx - i), fy - j) * 0.55f;
-        }
+    halo_width = w, halo_height = h, std::swap(halo, a);
+}
+// The blurred light at a pixel of the screen (not of the buffer).
+static Quad halo_at(int x, int y) {
+    float fx = std::clamp(x * 0.5f - 0.25f, 0.f, halo_width - 1.001f), fy = std::clamp(y * 0.5f - 0.25f, 0.f, halo_height - 1.001f);
+    int i = int(fx), j = int(fy);
+    const Quad* p = &halo[size_t(j) * halo_width + i];
+    Quad top = p[0] + (p[1] - p[0]) * (fx - i), low = p[halo_width] + (p[halo_width + 1] - p[halo_width]) * (fx - i);
+    return (top + (low - top) * (fy - j)) * 0.55f;
 }
 
 static volatile std::sig_atomic_t running = 1;
@@ -645,12 +766,14 @@ int main(int argc, char** argv) {
         bloom();
 
         // Upper half block: foreground = top pixel, background = bottom pixel.
-        std::string out = "\x1b[?2026h";            // synchronized update
+        std::string out;
+        out.reserve(size_t(C) * R * 42);
+        out = "\x1b[?2026h";                        // synchronized update
         if (C != pc || R != pr) out += "\x1b[2J";
         pc = C, pr = R;
         auto pixel = [&](int x, int y) {
-            const V* p = &light[size_t(2 * y) * W + 2 * x];
-            V c = (p[0] + p[1] + p[W] + p[W + 1]) * 0.25f;
+            const Quad* p = &light[size_t(2 * y) * W + 2 * x];
+            V c = vec((p[0] + p[1] + p[W] + p[W + 1]) * 0.25f + halo_at(x, y));
             float grey = (c.x + c.y + c.z) / 3;
             auto vivid = [grey](float v) { return std::max(0.f, grey + (v - grey) * 1.45f); };
             c = {vivid(c.x), vivid(c.y), vivid(c.z)};
@@ -662,9 +785,14 @@ int main(int argc, char** argv) {
             };
             return b(c.x) << 16 | b(c.y) << 8 | b(c.z);
         };
+        auto number = [&](int n) {
+            if (n > 99) out += char('0' + n / 100);
+            if (n > 9) out += char('0' + n / 10 % 10);
+            out += char('0' + n % 10);
+        };
         auto color = [&](int kind, int c) {
-            out += "\x1b[" + std::to_string(kind) + ";2;" + std::to_string(c >> 16) + ';' +
-                   std::to_string(c >> 8 & 255) + ';' + std::to_string(c & 255) + 'm';
+            out += kind == 38 ? "\x1b[38;2;" : "\x1b[48;2;";
+            number(c >> 16), out += ';', number(c >> 8 & 255), out += ';', number(c & 255), out += 'm';
         };
         for (int y = 0; y < R; y++) {
             out += "\x1b[" + std::to_string(y + 1) + ";1H";
@@ -678,7 +806,7 @@ int main(int argc, char** argv) {
         }
         out += "\x1b[0m\x1b[?2026l";
         put(out);
-        std::this_thread::sleep_until(t0 + std::chrono::milliseconds(33));
+        std::this_thread::sleep_until(t0 + std::chrono::microseconds(16667));
     }
     put("\x1b[0m\x1b[?25h\x1b[?1049l");             // restore the terminal
 }
