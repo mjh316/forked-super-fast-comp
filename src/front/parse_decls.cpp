@@ -202,7 +202,6 @@ bool Parser::is_type_start(usize k) const {
                 int q = qual_chain(k, &qe);
                 if (q == -2 && ranges_name(qe, &rlen)) return is_type_start(qe);
                 if (q == -2 && peek(qe).kind == Tok::Ident) {
-                    if (is_ordering_name(peek(qe), qual_std)) return true;
                     e = lookup_q(-2, peek(qe).sym);
                     if (e) return names_type(e);
                     if (nss_.size() <= 1) return is_type_start(qe);
