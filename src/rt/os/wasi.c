@@ -1243,7 +1243,21 @@ int fcntl(int fd, int cmd, ...) {
   va_end(ap);
   return (int)__ftl_sysret(__ftl_wasi_fcntl(fd, cmd, arg));
 }
-int ioctl(int fd, unsigned long req, ...) { return (int)__ftl_sysret(__ftl_syscall(__FTL_NR_ioctl, fd, (long)req, 0, 0, 0, 0)); }
+int ioctl(int fd, unsigned long req, ...) {
+  va_list ap;
+  va_start(ap, req);
+  unsigned short* size = req == 0x5413 ? va_arg(ap, unsigned short*) : 0;
+  va_end(ap);
+  if (size && !__ftl_syscall(__FTL_NR_ioctl, fd, 0x5401, 0, 0, 0, 0)) {
+    const char *cols = getenv("COLUMNS"), *rows = getenv("LINES");
+    int c = cols ? atoi(cols) : 0, r = rows ? atoi(rows) : 0;
+    if (c > 0 && c < 65536 && r > 0 && r < 65536) {
+      size[0] = (unsigned short)r, size[1] = (unsigned short)c, size[2] = size[3] = 0;
+      return 0;
+    }
+  }
+  return (int)__ftl_sysret(__ftl_syscall(__FTL_NR_ioctl, fd, (long)req, 0, 0, 0, 0));
+}
 char* getcwd(char* buf, unsigned long n) {
   unsigned long len = strlen(__ftl_wasi_cwd) + 1;
   if (buf && !n) { errno = 22; return 0; }

@@ -10,3 +10,4 @@ Experimental: `ftlc-wasm64-wasi` (64-bit memory) and `ftlc-wasm32-wasi` (32-bit 
 - `-Wl,--max-memory=N` sets the module's memory maximum (a multiple of 64 KiB; at most 4 GiB on wasm32): past it
   `malloc` returns NULL.
 - No `-S`, `ftlc run` or `--diff-opt`; `-g` writes no debug information.
+- `TIOCGWINSZ` on a terminal reads the size from `COLUMNS` and `LINES` (WASI has no call for it); without them it fails.

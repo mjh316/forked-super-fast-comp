@@ -1,6 +1,14 @@
 // WASI preview 1 over an in-memory file system, enough to run FTLC and the programs it builds in a browser worker.
 // Files are {data: Uint8Array, size}; directories are {dir: Map}. One preopened directory: "/" (descriptor 3).
 const E = { OK: 0, BADF: 8, EXIST: 20, INVAL: 28, ISDIR: 31, NOENT: 44, NOSYS: 52, NOTDIR: 54, NOTEMPTY: 55, SPIPE: 70 };
+// Sleeps on a worker's own thread. Without shared memory the only way to wait is to spin.
+let bell;
+try { bell = new Int32Array(new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer); } catch {}
+function pause(ms) {
+  const end = performance.now() + ms;
+  try { if (bell && ms > 0) Atomics.wait(bell, 0, 0, ms); } catch { bell = null; }
+  while (performance.now() < end) {}
+}
 class Exit { constructor(code) { this.code = code; } }
 
 class Wasi {
@@ -164,7 +172,7 @@ class Wasi {
           }
           if (ms < wait) wait = ms, first = s;
         }
-        for (const end = performance.now() + wait; performance.now() < end;) {}
+        pause(wait);
         w.bytes.fill(0, events, events + 32);
         w.view.setBigUint64(events, w.view.getBigUint64(first, true), true);
         w.view.setUint8(events + 10, w.view.getUint8(first + 8));
