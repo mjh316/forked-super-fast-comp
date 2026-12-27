@@ -1,0 +1,2 @@
+# Both sides add their versions at the top: keep both.
+docs/changes.md merge=union
