@@ -1568,6 +1568,9 @@ template <class T> struct __ftl_vec_types {
   using const_pointer = const T*;
   using iterator = T*;
   using const_iterator = const T*;
+};
+[[ftl::hooks(lib_vec_reverse_types = __ftl_vec_reverse_types)]];
+template <class T> struct __ftl_vec_reverse_types {
   using reverse_iterator = __ftl_rev<T>;
   using const_reverse_iterator = __ftl_rev<const T>;
 };

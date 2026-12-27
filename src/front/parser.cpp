@@ -39,11 +39,17 @@ Program Parser::run() {
         collect_inits();
     }
     finish_noproto_calls(true);
-    auto link_to = [&](Func* af, Func* tf) {
-        if (af != tf && !af->body && !af->link && tf->body && !af->runtime && !alias_thunk(af, tf)) af->link = tf;
+    auto link_to = [&](Func* af, Func* tf, bool symbol = false) {
+        if (af != tf && !af->body && !af->link && tf->body && !af->runtime
+            && ((symbol && unit_langs_ && (af->c_linkage == 1) != (tf->c_linkage == 1)) || !alias_thunk(af, tf)))
+            af->link = tf;
     };
     unit_weak_end();
-    for (auto [af, tf] : alias_to_) link_to(af, tf);
+    for (auto [af, tf] : alias_to_) {
+        link_to(af, tf);
+        if (af->c_runtime && !af->user_def && !af->ty->variadic && tf->body && !tf->runtime && alias_thunk(af, tf, true))
+            af->user_def = true, user_malloc_ |= interner().name(af->name) == "malloc";
+    }
     for (auto& [wf, wg] : prog_.weak_addrs)
         if (Func* t = wf->link) {
             while (t->link) t = t->link;
@@ -59,10 +65,10 @@ Program Parser::run() {
                 && none_of(prog_.funcs,
                                         [&](const Func* d) { return d->name == f->name && d->body && !d->runtime; }))
                 alias_thunk(f, r);
-    for (auto [f, first] : asm_same_func_) link_to(first, f);
+    for (auto [f, first] : asm_same_func_) link_to(first, f, true);
     for (auto [f, first] : asm_same_func_) {
         while (first->link) first = first->link;
-        link_to(f, first);
+        link_to(f, first, true);
     }
     if (unit_langs_) set_lang(lib_cxx_);
     if (unit_langs_ || !c_view_first_.empty())
@@ -72,6 +78,14 @@ Program Parser::run() {
                 while (r->link) r = r->link;
                 if (!r->body) f->link = nullptr, r->link = f;
             }
+    if (user_malloc_ && runtime_func("__ftl_um_all"))
+        for (auto [from, to] : {Pair<const char*, const char*>{"alloc", "alloc"}, {"node_take", "alloc"},
+                 {"node_alloc", "alloc"}, {"node_free", "node_free"}, {"", "calloc"}, {"alloc_exc", "alloc_exc"},
+                 {"alloc_aligned", "alloc_aligned"}, {"aligned", "aligned"}, {"vec_set_capacity", "vec_set_capacity"},
+                 {"vec_set_capacity_slow", "vec_set_capacity"}, {"str_usable_for", "str_usable_for"}})
+            if (String um = String("__ftl_um_all").substr(0, 9);
+                Func* r = runtime_func(*from ? um.substr(0, 6) + from : String(to)))
+                if (!r->link && !r->user_def) r->link = rt(um + to);
     if (!asm_files_.empty()) define_asm_functions();
     if (!vtmpl_pending_.empty()) define_pending_var_templates();
     for (Var* g : explicit_vtmpls_)
@@ -135,6 +149,15 @@ Program Parser::run() {
     wrap_main_for_statics();
     if (Func* f = runtime_func(HookId::rt_tls_init); f && !f->body)
         f->body = mk_stmt(StmtKind::Block, {});
+    if (tls_lazy_ && tls_lazy_->body->list().size() == 1
+        && none_of(prog_.globals, [](const Var* g) { return g && g->tls_undef; })) {
+        tls_lazy_->body->list()[0] = mk_stmt(StmtKind::Empty, tls_lazy_->loc);
+        tls_flag_->tls = tls_flag_->lazy_guard = false;
+        tls_flag_->data.assign(int_type->size, 0);
+        tls_flag_->data[0] = 1;
+        tls_flag_->has_init = tls_flag_->is_const = tls_flag_->const_init = tls_flag_->ro_image = true;
+        tls_flag_->const_value = 1;
+    }
     if (Func* f = runtime_func(HookId::rt_tls_fini); f && !f->body) {
         Override in_fini(fn_, f);
         SrcLoc loc = tls_objs_.empty() ? SrcLoc{} : tls_objs_[0].obj->loc;
@@ -324,14 +347,11 @@ static Vec<Token> marker_call(Token at, u32 mark, const Vec<Token>& args, bool a
 
 static void place_vector_size(Vec<Token>& t, usize from, usize& w, usize i, Token at, const Vec<Token>& b, u32 mark) {
     Vec<Token> ins = marker_call(at, mark, b);
-    // (More attributes can follow this one before the declarator ends.)
-    static const u32 attr = interner().intern("__attribute__"), attr2 = interner().intern("__attribute");
-    while (i + 1 < t.size() && t[i].kind == Tok::Ident && (t[i].sym == attr || t[i].sym == attr2) && t[i + 1].kind == Tok::LParen) {
-        int d = 0;
-        for (++i; i < t.size(); ++i)
-            if (t[i].kind == Tok::LParen) ++d;
-            else if (t[i].kind == Tok::RParen && --d == 0) break;
-        ++i;
+    static const u32 sym_attr = interner().intern("__attribute__");
+    while (i + 1 < t.size() && t[i].kind == Tok::Ident && t[i].sym == sym_attr && t[i + 1].kind == Tok::LParen) {
+        usize c = i + 1;
+        for (int d = 0; c < t.size() && (d += (t[c].kind == Tok::LParen) - (t[c].kind == Tok::RParen)) > 0;) ++c;
+        i = c + 1;
     }
     bool after_declarator = w > from && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack)
         && i < t.size()
@@ -505,6 +525,32 @@ static void insert_at_decl_start(
         }
     }
     insert_tokens(t, k, w, ins);
+}
+
+static bool follows_body(const Vec<Token>& t, usize from, usize w) {
+    static const u32 sym_union = interner().intern("union");
+    for (int d = 0; w > from; --w) {
+        Tok kd = t[w - 1].kind;
+        if (kd == Tok::RParen || kd == Tok::RBrack) ++d;
+        else if ((kd == Tok::LParen || kd == Tok::LBrack) && --d < 0) return false;
+        else if (d == 0 && (kd == Tok::Semi || kd == Tok::LBrace || kd == Tok::Colon || kd == Tok::Comma))
+            return false;
+        else if (d == 0 && kd == Tok::RBrace) break;
+    }
+    if (w <= from) return false;
+    usize k = w - 1;
+    for (int d = 0; k > from; --k) {
+        if (t[k].kind == Tok::RBrace) ++d;
+        if (t[k].kind == Tok::LBrace && --d == 0) break;
+    }
+    if (k == from || t[k - 1].kind == Tok::RParen) return false;
+    for (usize j = k; j-- > from;) {
+        Tok kd = t[j].kind;
+        if (kd == Tok::Semi || kd == Tok::LBrace || kd == Tok::RBrace || kd == Tok::RParen) return false;
+        if (kd == Tok::KwStruct || kd == Tok::KwClass || kd == Tok::KwEnum || (kd == Tok::Ident && t[j].sym == sym_union))
+            return true;
+    }
+    return false;
 }
 
 static i64 gnu_mode_bytes(const Token& mt) {
@@ -705,14 +751,8 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
             }
         } else {
             bool prefix = leads_decl();
-            auto after_body = [&] {   // struct {...} x alignas(n): there is no declaration start to move it to
-                for (usize k = w; k > from; --k)
-                    if (Tok kd = t[k - 1].kind; kd == Tok::RBrace) return cxx;
-                    else if (kd == Tok::Semi || kd == Tok::LBrace || kd == Tok::Comma || kd == Tok::Assign) break;
-                return false;
-            };
             if (!prefix && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack)
-                && (one_of_several(after) || after_body())) {
+                && (one_of_several(after) || follows_body(t, from, w))) {
                 for (Token x : marker_call(at, sym_alignas_mark, arg, true)) {
                     if (x.sym == sym_alignas_mark) x.sym = sym_decl_align_mark;
                     t[w++] = x;

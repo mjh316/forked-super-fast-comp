@@ -1266,8 +1266,8 @@ class list : public __ftl_seq_ops<list<T, A>> {
     }
     return n0 - n;
   }
-  void reverse() {
-    init();
+  void reverse() noexcept {
+    if (!s) return;
     __ftl_lnode<T>* p = s;
     do {
       __ftl_lnode<T>* t = p->next;
@@ -1277,7 +1277,7 @@ class list : public __ftl_seq_ops<list<T, A>> {
     } while (p != s);
   }
   template <class C> void sort(C c) {
-    init();
+    if (!s) return;
     vector<__ftl_lnode<T>*> nodes;
     nodes.reserve((unsigned long)n);
     for (__ftl_lnode<T>* p = s->next; p != s; p = p->next) nodes.push_back(p);

@@ -17,7 +17,7 @@ constexpr i64 vop_map_shift = 8, vop_prefix_shift = 10, vop_has_imm = 1 << 12, v
               vop_evex = 1LL << 37, vop_l512 = 1LL << 38, vop_d512 = 1LL << 39, vop_x512 = 1LL << 40,
               vop_y512 = 1LL << 41, vop_kmask = 1LL << 42, vop_kzero = 1LL << 43, vop_kdst = 1LL << 44,
               vop_ksrc = 1LL << 45, vop_dst_src = 1LL << 46,
-              vop_er = 1LL << 47, vop_rc_shift = 48;
+              vop_er = 1LL << 47, vop_rc_shift = 48, vop_strcmp = 1LL << 50, vop_str_cc_shift = 51;
 
 [[nodiscard]] constexpr i64 x86_vop_pmaxminsd(bool max, bool ymm) {
     return (max ? 0x3D : 0x39) | (1 << vop_map_shift) | vop_vex | (ymm ? vop_l256 | vop_d256 | vop_x256 | vop_y256 : 0);
@@ -339,7 +339,8 @@ inline bool x86_vop_fold_more(i64 enc, u32 n, u32 nx, u32 ny, bool two, const u8
 }
 
 inline bool x86_vop_fold(i64 enc, u32 n, u32 nx, u32 ny, usize nops, const u8* x, const u8* y, u8* out) {
-    if (enc & (vop_kmask | vop_kdst | vop_ksrc | vop_dst_src | vop_rev | vop_is4 | vop_xmm0 | vop_er)) return false;
+    if (enc & (vop_kmask | vop_kdst | vop_ksrc | vop_dst_src | vop_rev | vop_is4 | vop_xmm0 | vop_er | vop_strcmp))
+        return false;
     auto op = u8(enc);
     int map = int((enc >> vop_map_shift) & 3);
     bool two = nops == 2 && !x86_vop_is_unary(enc);

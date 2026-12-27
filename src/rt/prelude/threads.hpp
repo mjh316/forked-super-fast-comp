@@ -544,14 +544,14 @@ template <class M> struct L {                                                   
   M* __m = nullptr;                                                                                                    \
   bool __own = false;                                                                                                  \
   L() noexcept {}                                                                                                      \
-  explicit L(M& m) : __m(std::addressof(m)), __own(true) { m.lock##S(); }                                                   \
-  L(M& m, defer_lock_t) noexcept : __m(std::addressof(m)) {}                                                                \
-  L(M& m, try_to_lock_t) : __m(std::addressof(m)) { __own = m.try_lock##S(); }                                              \
-  L(M& m, adopt_lock_t) : __m(std::addressof(m)), __own(true) {}                                                            \
-  template <class D> L(M& m, const D& d) requires(requires { d.count(); }) : __m(std::addressof(m)) {                       \
+  explicit L(M& m) : __m(std::addressof(m)), __own(true) { m.lock##S(); }                                              \
+  L(M& m, defer_lock_t) noexcept : __m(std::addressof(m)) {}                                                           \
+  L(M& m, try_to_lock_t) : __m(std::addressof(m)) { __own = m.try_lock##S(); }                                         \
+  L(M& m, adopt_lock_t) : __m(std::addressof(m)), __own(true) {}                                                       \
+  template <class D> L(M& m, const D& d) requires(requires { d.count(); }) : __m(std::addressof(m)) {                  \
     __own = m.try_lock##S##_for(d);                                                                                    \
   }                                                                                                                    \
-  template <class T> L(M& m, const T& t) requires(requires { T::clock::now(); }) : __m(std::addressof(m)) {                 \
+  template <class T> L(M& m, const T& t) requires(requires { T::clock::now(); }) : __m(std::addressof(m)) {            \
     __own = m.try_lock##S##_until(t);                                                                                  \
   }                                                                                                                    \
   L(const L&) = delete;                                                                                                \

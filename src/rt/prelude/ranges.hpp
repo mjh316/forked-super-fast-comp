@@ -5508,7 +5508,7 @@ constexpr T* __ranges_construct_at(T* p, A&&... a) { return construct_at(p, stat
 #define __FTL_UNINIT(cond, step, make)                                                                                 \
   O s = o;                                                                                                             \
   try {                                                                                                                \
-    for (; cond; step) ::new ((void*)std::addressof(*o)) __ftl_uval<O> make;                                               \
+    for (; cond; step) ::new ((void*)std::addressof(*o)) __ftl_uval<O> make;                                          \
   } catch (...) {                                                                                                      \
     __ranges_destroy(s, o);                                                                                            \
     throw;                                                                                                             \

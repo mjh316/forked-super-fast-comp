@@ -46,7 +46,7 @@ constexpr i64 ovf_add = 0, ovf_sub = 1, ovf_mul = 2, ovf_unsigned = 4;
 constexpr Op ovf_arith(i64 imm) { return (imm & 3) == ovf_add ? Op::Add : (imm & 3) == ovf_sub ? Op::Sub : Op::Mul; }
 
 enum class VToIntKind : u8 {MoveMaskB, MoveMaskPs, MoveMaskPd, Low64, Low32, LowF32, LowF64, CvtSs32, CvtSs64,
-    CvtSd32, CvtSd64, Extract};
+    CvtSd32, CvtSd64, Extract, PTestZ, PTestC, PTestNzc};
 enum class GOpKind : u8 { Crc32, Pdep, Pext, Bzhi, Bextr, Lzcnt };
 constexpr i64 splat_low_zero = 1, splat_low_any = 2;
 [[nodiscard]] inline bool is_vec_ty(Ty t) { return t == Ty::V2F64 || t == Ty::V128 || t == Ty::V256 || t == Ty::V512; }

@@ -633,6 +633,13 @@ bool SwitchFormer::form(Block* root) {
         max_depth = max(max_depth, d);
     }
     if (max_depth < (bits ? 4 : 3)) return false;
+    if (!bits && eqs + uns + sgn <= 5 && !(f.is_runtime && !f.user_body)) {
+        Vec<Pair<Block*, Block*>> kinds{{dflt, dflt_from}};
+        for (auto& t : targets)
+            if (kinds.size() <= 3 && !any_of(kinds, [&](const Pair<Block*, Block*>& q) { return alike(t, q); }))
+                kinds.push_back(t);
+        if (kinds.size() > 3) return false;
+    }
     if (!bits && range > 2 * cover && range > cover + 3 * u64(eqs)
         && root->loop_depth == 0 && (root->in_handler || f.name.starts_with("__ftl_exc_")))
         return false;
@@ -822,7 +829,7 @@ bool form_switches(Function& f) {
     f.cfg_changed();
     switches_to_branches(f);
     for (usize k = 0; k < f.blocks.size(); ++k)
-        if (Block* b = f.blocks[k]; b->succs.size() == 2 && b->terminator() && b->terminator()->op == Op::Switch) {
+        if (Block* b = f.blocks[k]; b->succs.size() <= 3 && b->terminator() && b->terminator()->op == Op::Switch) {
             usize n = f.blocks.size();
             lower_switch(f, b, b->terminator(), 3);
             std::rotate(f.blocks.begin() + k + 1, f.blocks.begin() + n,

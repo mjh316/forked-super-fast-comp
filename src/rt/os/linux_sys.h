@@ -29,6 +29,7 @@
 #define __FTL_NR_mlock                  __FTL_NR_ARCH(149, 228)
 #define __FTL_NR_munlock                __FTL_NR_ARCH(150, 229)
 #define __FTL_NR_prctl                  __FTL_NR_ARCH(157, 167)
+#define __FTL_NR_personality            __FTL_NR_ARCH(135, 92)
 #define __FTL_NR_pread64                __FTL_NR_ARCH(17, 67)
 #define __FTL_NR_pwrite64               __FTL_NR_ARCH(18, 68)
 #define __FTL_NR_sched_yield            __FTL_NR_ARCH(24, 124)

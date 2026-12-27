@@ -99,10 +99,11 @@ void instrument_profile(Module& m, const String& path, StringView digest) {
     call(rt["__ftl_thread_main"], nullptr, rt["__ftl_prof_thread"], "cn");
     call(rt["__ftl_thread_exit"], nullptr, rt["__ftl_prof_thread_exit"], "ctn");
     for (Inst* i : insts_of(*exit))
-        if (i->op == Op::Syscall) return call(exit, i, write, "dstnp");
+        if (i->op == Op::Syscall || (i->op == Op::Call && i->callee && i->callee->name == "__FTL_NR_exit_group"))
+            return call(exit, i, write, "dstnp");
 }
 
-void attach_profile(Module& m, const String& path, StringView digest) {
+int attach_profile(Module& m, const String& path, StringView digest) {
     u64 n = 0;
     String d = describe(m, digest, n), file;
     read_regular_file(path, file);
@@ -110,13 +111,14 @@ void attach_profile(Module& m, const String& path, StringView digest) {
     if (const char* e = std::getenv("FORKED_SUPER_FAST_COMP_PGO_DEBUG"); e && *e)
         std::fprintf(stderr, "forked-super-fast-comp: profile %s: %s\n", path.c_str(),
                      match ? "used" : file.empty() ? "absent" : "ignored (not this program's)");
-    if (!match) return;
+    if (!match) return file.empty() ? 1 : 2;
     const char* c = file.data() + d.size();
     for (Function* f : m.funcs) {
         if (!counted(f)) continue;
         f->profiled = true;
         for (Block* b : f->blocks) std::memcpy(&b->count, c, 8), c += 8;
     }
+    return 0;
 }
 
 }
