@@ -2096,7 +2096,7 @@ Type* Parser::class_body(Type* st, u32 name) {
     u64 bit_pos = 0;
     auto layout_add = [&](u32 o, u64 n) -> u32 {
         if (u64{o} + n > u64{0xFFFFFFFF}) [[unlikely]]
-            fatal(peek().loc(), "'{}' is too large (FTLC objects must be smaller than 4 GiB)",
+            fatal(peek().loc(), "'{}' is too large (forked-super-fast-comp objects must be smaller than 4 GiB)",
                   Types::display(st));
         return u32(o + n);
     };
@@ -3265,7 +3265,7 @@ Type* Parser::class_body(Type* st, u32 name) {
                 }
             }
             if (is(Tok::Colon) && is_i128(ft) && !ft->bitw)
-                fatal(peek().loc(), "FTLC does not support __int128 bit-fields");
+                fatal(peek().loc(), "forked-super-fast-comp does not support __int128 bit-fields");
             if (is(Tok::Colon) && ft->is_integer()) {
                 if (!in_runtime())
                     for (usize k = pos_; k-- > user_start_ && toks_[k].kind != Tok::Semi && toks_[k].kind != Tok::LBrace && toks_[k].kind != Tok::RBrace;)
@@ -3346,7 +3346,7 @@ Type* Parser::class_body(Type* st, u32 name) {
                         && ((cxx() && ft->is_enum) || (bit_pos + w + 7) / 8 - bit_pos / 8 > 8)
                         && (moved || ft->align > max(align, packed ? al(ft) : 1u)))
                         warning(Warn::PackedBitfieldLayout, dloc,
-                                "the layout of packed bit-field '{}' differs from GCC and Clang (FTLC does not pack it)",
+                                "the layout of packed bit-field '{}' differs from GCC and Clang (forked-super-fast-comp does not pack it)",
                                 String(interner().name(fname)));
                     if (moved) bit_pos = (bit_pos + unit - 1) / unit * unit;
                     Field fl{fname, ft, layout_add(0, bit_pos / unit * ft->size), bdflt};
@@ -3453,7 +3453,7 @@ Type* Parser::class_body(Type* st, u32 name) {
                 && p->ty->kind == TypeKind::Array && p->ty->count < 0 && decl_from >= user_start_ && !in_runtime())
                 error(dloc, "flexible array member not at end of struct");
             if (fn_ && has_vla(ft)) [[unlikely]]
-                error(dloc, "FTLC does not support a variable-length array in a struct");
+                error(dloc, "forked-super-fast-comp does not support a variable-length array in a struct");
             sd->fields.push_back({fname, ft, off, dflt});
             if (fal < max(ft->align, ds.align)) sd->fields.back().packed_align = u16(fal);
             mark_member_name(fname);
@@ -3623,7 +3623,7 @@ Type* Parser::class_body(Type* st, u32 name) {
     }
     if (st->quals) Types::sync_quals(st);
     if (Type* big = Types::complete_arrays())
-        fatal(peek().loc(), "array of %lld elements of %u bytes is too large (FTLC objects must be smaller than 4 GiB)",
+        fatal(peek().loc(), "array of %lld elements of %u bytes is too large (forked-super-fast-comp objects must be smaller than 4 GiB)",
               static_cast<long long>(big->count), big->base->size);
     if (cxx()) {
         bool provisional = false;
@@ -7053,7 +7053,7 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
                         if (fpack) tk[0].sym = interner().intern(String(interner().name(cls->sd->field_pack)) + std::to_string(i));
                         pos_ = append_tokens(tk, tk.empty() ? Token() : tk.back());
                         one_init();
-                        if (!is(Tok::Eof)) fatal(peek().loc(), "this pack expansion is not supported by FTLC yet");
+                        if (!is(Tok::Eof)) fatal(peek().loc(), "this pack expansion is not supported by forked-super-fast-comp yet");
                     }
                     pos_ = after;
                 } else {
@@ -7392,7 +7392,7 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
     }
     dtor_live_mark_ = track_members ? live_mark : SIZE_MAX;
     Func* sv_dtor_fn = exchange(dtor_fn_, f->method == S_dtor && !synthesized ? f : nullptr);
-    if (f->attrs & FnAttr::Naked) fatal(f->loc, "naked member functions are not supported by FTLC yet");
+    if (f->attrs & FnAttr::Naked) fatal(f->loc, "naked member functions are not supported by forked-super-fast-comp yet");
     if (!synthesized) outer->list().push_back(function_block(fn_depth));
     dtor_fn_ = sv_dtor_fn;
     dtor_live_mark_ = SIZE_MAX;
@@ -9115,7 +9115,7 @@ Expr* Parser::variant_visit(Expr* f, Expr* v, SrcLoc loc) {
         } else {
             Vec<Expr*> a{alt};
             Entry fake{EntryKind::Func, 1, fobj->fn, 0};
-            if (fobj->kind != ExprKind::FuncRef) fatal(loc, "this visitor is not supported by FTLC yet");
+            if (fobj->kind != ExprKind::FuncRef) fatal(loc, "this visitor is not supported by forked-super-fast-comp yet");
             usize n = 0;
             for (Func* o = fobj->fn; o; o = o->next_overload) n += !o->hidden_in;
             if (n > 1 && !in_runtime())

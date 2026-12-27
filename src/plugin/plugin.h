@@ -389,11 +389,12 @@ void install_explainers();
 
 }
 
-#define FTLC_PLUGIN_CAT2(a, b) a##b
-#define FTLC_PLUGIN_CAT(a, b) FTLC_PLUGIN_CAT2(a, b)
-#define FTLC_PLUGIN(...) FTLC_PLUGIN_AT(__COUNTER__, __VA_ARGS__)
-#define FTLC_PLUGIN_AT(n, ...)                                                                                 \
-    namespace {                                                                                                \
-    const Ftl::Plugin::Plugin FTLC_PLUGIN_CAT(ftlc_plugin_, n) = Ftl::Plugin::Plugin __VA_ARGS__;              \
-    const Ftl::Plugin::Registrar FTLC_PLUGIN_CAT(ftlc_registrar_, n){FTLC_PLUGIN_CAT(ftlc_plugin_, n)};        \
+#define FORKED_SUPER_FAST_COMP_PLUGIN_CAT2(a, b) a##b
+#define FORKED_SUPER_FAST_COMP_PLUGIN_CAT(a, b) FORKED_SUPER_FAST_COMP_PLUGIN_CAT2(a, b)
+#define FORKED_SUPER_FAST_COMP_PLUGIN(...) FORKED_SUPER_FAST_COMP_PLUGIN_AT(__COUNTER__, __VA_ARGS__)
+#define FTLC_PLUGIN(...) FORKED_SUPER_FAST_COMP_PLUGIN(__VA_ARGS__)
+#define FORKED_SUPER_FAST_COMP_PLUGIN_AT(n, ...) \
+    namespace { \
+    const Ftl::Plugin::Plugin FORKED_SUPER_FAST_COMP_PLUGIN_CAT(forked_super_fast_comp_plugin_, n) = Ftl::Plugin::Plugin __VA_ARGS__; \
+    const Ftl::Plugin::Registrar FORKED_SUPER_FAST_COMP_PLUGIN_CAT(forked_super_fast_comp_registrar_, n){FORKED_SUPER_FAST_COMP_PLUGIN_CAT(forked_super_fast_comp_plugin_, n)}; \
     }

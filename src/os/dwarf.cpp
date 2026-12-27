@@ -202,7 +202,7 @@ String info_section(const LinkImage& img, u64 text, Files& files, const IR::Modu
     put_le<u32>(o, 0);
     o += '\x08';
     put_uleb(o, AbbrevCu);
-    cstr(o, "FTLC");
+    cstr(o, "forked-super-fast-comp");
     put_le<u16>(o, img.cxx ? 0x0004 : 0x000c);
     cstr(o, img.input ? img.input : "");
     String cwd = current_dir();

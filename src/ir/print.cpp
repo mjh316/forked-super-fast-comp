@@ -184,7 +184,7 @@ void verify_dominance(const Function& f, const char* after) {
 }
 
 bool verify_enabled() {
-    static const bool on = std::getenv("FTLC_VERIFY_IR") != nullptr;
+    static const bool on = std::getenv("FORKED_SUPER_FAST_COMP_VERIFY_IR") != nullptr;
     return on;
 }
 

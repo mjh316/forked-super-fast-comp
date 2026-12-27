@@ -364,5 +364,5 @@ void provide(const FileIn& in, Out& out) {
 
 }
 
-FTLC_PLUGIN({.name = "sql", .providers = {".sql"}, .provide = Ftl::Plugins::Sql::provide,
+FORKED_SUPER_FAST_COMP_PLUGIN({.name = "sql", .providers = {".sql"}, .provide = Ftl::Plugins::Sql::provide,
              .support_headers = {"optional", "string", "vector"}});

@@ -428,7 +428,7 @@ Vec<Expr*> Parser::pack_varargs(Vec<Expr*> args, usize fixed, SrcLoc loc) {
         } else if (cxx() && x->ty->is_class()) {
             seq = comma(seq, assign(slot, cast(addr_of(materialize(x)), long_type)));
         } else {
-            fatal(x->loc, "a variadic argument of type '{}' is not supported by FTLC yet",
+            fatal(x->loc, "a variadic argument of type '{}' is not supported by forked-super-fast-comp yet",
                   Types::display(x->ty));
         }
         all = reversed ? comma(seq, all) : comma(all, seq);

@@ -124,7 +124,7 @@ struct PrintKey {
 static thread_local Pair<PrintKey, u64> last_print;
 template <class Run>
 static bool attempt(Function& f, Run run, const char* what) {
-    static const bool claims = getenv("FTLC_PASS_CLAIMS");
+    static const bool claims = getenv("FORKED_SUPER_FAST_COMP_PASS_CLAIMS");
     if (!strncmp(what, "(collapse_nests(", 16)) return run();
     using Key = PrintKey;
     auto& last = last_print;

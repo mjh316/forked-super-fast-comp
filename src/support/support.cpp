@@ -395,7 +395,7 @@ int jobs() {
         }
         if (cpus <= 0) cores = cpus = int(std::thread::hardware_concurrency());
         if (int q = cgroup_cpus(); q > 0 && (cpus <= 0 || q < cpus)) cpus = q, cores = min(cores, q);
-        const char* e = std::getenv("FTLC_JOBS");
+        const char* e = std::getenv("FORKED_SUPER_FAST_COMP_JOBS");
         int n = e && *e ? std::atoi(e) : cores;
         job_count = std::clamp(cpus > 0 ? min(n, cpus) : n, 1, address_space_jobs());
     }
@@ -403,7 +403,7 @@ int jobs() {
 }
 static const char* min_parallel_work_env() {
     static const char* e = [] {
-        const char* v = std::getenv("FTLC_MIN_PARALLEL_WORK");
+        const char* v = std::getenv("FORKED_SUPER_FAST_COMP_MIN_PARALLEL_WORK");
         return v && *v ? v : nullptr;
     }();
     return e;
@@ -615,11 +615,11 @@ static int open_temp(const String& base, const char* tag, int mode, String& tmp)
 int write_file_atomically(const String& path, StringView bytes, bool make_dirs) {
     usize slash = path.rfind('/');
     String tmp, dir = path.substr(0, slash + 1);
-    int fd = open_temp(dir, ".ftlc-tmp", 0666, tmp);
+    int fd = open_temp(dir, ".forked-super-fast-comp-tmp", 0666, tmp);
     if (fd < 0 && errno == ENOENT && make_dirs && slash != String::npos) {
         for (usize at = 1; at <= slash; ++at)
             if (at == slash || path[at] == '/') ::mkdir(path.substr(0, at).c_str(), 0777);
-        fd = open_temp(dir, ".ftlc-tmp", 0666, tmp);
+        fd = open_temp(dir, ".forked-super-fast-comp-tmp", 0666, tmp);
     }
     if (fd < 0) return errno;
     int err = write_all(fd, bytes);
@@ -658,7 +658,7 @@ void write_output_file(const char* path, InitList<StringView> parts, bool execut
         return;
     }
     String tmp, dir(path, StringView(path).rfind('/') + 1);
-    int fd = open_temp(dir, ".ftlc-out", executable ? 0777 : 0666, tmp);
+    int fd = open_temp(dir, ".forked-super-fast-comp-out", executable ? 0777 : 0666, tmp);
     if (fd < 0) fatal("cannot open output file '{}': {}", path, std::strerror(errno));
     int err = put_all(fd);
     if (::close(fd) != 0 && !err) err = errno;
@@ -695,11 +695,11 @@ String current_dir() {
 #include "support/fixit.cpp"
 
 #if defined(__SANITIZE_ADDRESS__)
-#define FTLC_SYSTEM_MALLOC 1
+#define FORKED_SUPER_FAST_COMP_SYSTEM_MALLOC 1
 #endif
-#if defined(__GNUC__) && !defined(__FTLC__) && !defined(FTLC_SYSTEM_MALLOC)
+#if defined(__GNUC__) && !defined(__FTLC__) && !defined(FORKED_SUPER_FAST_COMP_SYSTEM_MALLOC)
 #include <new>
-#ifdef FTLC_POISON_FREE
+#ifdef FORKED_SUPER_FAST_COMP_POISON_FREE
 #include <malloc.h>
 #endif
 namespace {
@@ -741,7 +741,7 @@ inline void ftl_release(void* p) {
     if (!p) return;
     char* h = static_cast<char*>(p) - 16;
     usize cls = *reinterpret_cast<usize*>(h);
-#ifdef FTLC_POISON_FREE
+#ifdef FORKED_SUPER_FAST_COMP_POISON_FREE
     std::memset(p, 0xA5, cls ? cls << 4 : malloc_usable_size(h) - 16);
 #endif
     if (cls == 0) {

@@ -250,7 +250,7 @@ int __ftl_par_threads(void) {
     __ftl_mutex_lock(&__ftl_par_lock);
     if (__ftl_par_workers < 0) {
       long n = __ftl_hw_threads();
-      const char* e = getenv("FTLC_THREADS");
+      const char* e = getenv("FORKED_SUPER_FAST_COMP_THREADS");
       long cap = e ? atol(e) : 0;
       if (cap > 0 && cap < n) n = cap;
       int w = 0;

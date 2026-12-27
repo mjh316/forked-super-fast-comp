@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
         std::sort(files.begin(), files.end());
         string lines;
         for (const fs::path& file : files) lines += file.string() + '\0' + Ftl::sha256_hex(Embed::read(src / file)) + '\n';
-        write_if_changed(gen / "ftlc_src_digest.h", "#define FTLC_SRC_DIGEST \"" + Ftl::sha256_hex(lines) + "\"\n");
+        write_if_changed(gen / "forked_super_fast_comp_src_digest.h", "#define FORKED_SUPER_FAST_COMP_SRC_DIGEST \"" + Ftl::sha256_hex(lines) + "\"\n");
     } catch (const std::exception& e) {
         die(e.what());
     }

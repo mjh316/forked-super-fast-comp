@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Usage: tests/driver.sh <ftlc>: checks of options and warnings, by issue number.
+# Usage: tests/driver.sh <forked-super-fast-comp>: checks of options and warnings, by issue number.
 set -u
 cc=$(realpath "$1") || exit 2
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 cd "$tmp" || exit 2
 exec < /dev/null
-export FTLC_NOCACHE=1
+export FORKED_SUPER_FAST_COMP_NOCACHE=1
 pass=0 fail=0
 check() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else echo "FAIL $1: expected '$3', got '$2'"; fail=$((fail + 1)); fi; }
 printf 'int main() { unsigned u = 5; int n{u}; return n - 5; }\n' > narrow.cpp

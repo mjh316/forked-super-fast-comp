@@ -155,7 +155,7 @@ struct TargetOps {
 #ifdef FTL_CHECKED
 inline const TargetOps& target_ops() {
     static const TargetOps ops = [] {
-        const char* v = std::getenv("FTLC_TARGET_OPS");
+        const char* v = std::getenv("FORKED_SUPER_FAST_COMP_TARGET_OPS");
         return v && std::strcmp(v, "none") == 0 ? TargetOps{false, false, false, false} : TargetOps{};
     }();
     return ops;

@@ -15,7 +15,7 @@
 namespace Ftl::Run {
 
 inline void evict_runs(const String& run_dir, const String& keep) {
-    const char* env = std::getenv("FTLC_RUN_CACHE_MAX");
+    const char* env = std::getenv("FORKED_SUPER_FAST_COMP_RUN_CACHE_MAX");
     char* end = nullptr;
     long max = env && *env ? std::strtol(env, &end, 10) : 256;
     if (end && (end == env || *end)) max = 256;
@@ -121,7 +121,7 @@ inline int main(int argc, char** argv, int first, bool diff) {
         else if (a.starts_with("-o") || a == "-c" || a == "-S" || a == "-E" || a == "-M" || a == "-MM"
                  || a == "-fsyntax-only" || a == "--emit-ir" || a == "--version" || a == "-V" || a == "--fix"
                  || a == "--fix-dry-run")
-            option_error("'%s' cannot be used with '%s'", argv[i], diff ? "--diff-opt" : "ftlc run");
+            option_error("'%s' cannot be used with '%s'", argv[i], diff ? "--diff-opt" : "forked-super-fast-comp run");
         else if (diff && a.starts_with("-O")) opt_level = String(a);
         else if (takes_value(a) && i + 1 < argc) opts.push_back(String(a)), opts.push_back(argv[++i]);
         else if (a[0] == '-' && a.size() > 1) json |= a == "--diagnostics-format=json", opts.push_back(String(a));
@@ -129,8 +129,8 @@ inline int main(int argc, char** argv, int first, bool diff) {
     }
     if (json) Ftl::diag_set_format(Ftl::DiagFormat::Json);
     if (i >= argc)
-        option_error(diff ? "'--diff-opt' needs a source file: ftlc --diff-opt <file> [args]..."
-                          : "'ftlc run' needs a source file: ftlc run <file> [args]...");
+        option_error(diff ? "'--diff-opt' needs a source file: forked-super-fast-comp --diff-opt <file> [args]..."
+                          : "'forked-super-fast-comp run' needs a source file: forked-super-fast-comp run <file> [args]...");
     String script = argv[i];
     Vec<String> units;
     auto is_object = [](StringView f) { return f.ends_with(".o") || f.ends_with(".a"); };
@@ -166,7 +166,7 @@ inline int main(int argc, char** argv, int first, bool diff) {
         if (s == 1 && units.empty() && sources_after && !Ftl::diag_json()) {
             String files;
             for (int f = i; f <= i + int(sources_after); ++f) files += String(" ") + argv[f];
-            std::fprintf(stderr, "ftlc: note: only %s was compiled; to compile the other source files with it, "
+            std::fprintf(stderr, "forked-super-fast-comp: note: only %s was compiled; to compile the other source files with it, "
                          "end them with --: %s%s%s --%s\n", script.c_str(), program_name().c_str(),
                          diff ? " --diff-opt" : " run", files.c_str(),
                          i + 1 + int(sources_after) < argc ? " [args]..." : "");
@@ -176,7 +176,7 @@ inline int main(int argc, char** argv, int first, bool diff) {
 
     if (diff) {
         char tmpl[4096];
-        std::snprintf(tmpl, sizeof tmpl, "%s/ftlc-diff-opt-XXXXXX", temp_root().c_str());
+        std::snprintf(tmpl, sizeof tmpl, "%s/forked-super-fast-comp-diff-opt-XXXXXX", temp_root().c_str());
         if (int e = mkdtemp(tmpl) ? 0 : errno)
             fatal("cannot create a temporary directory in '{}': {}", temp_root(), std::strerror(e));
         String dir = tmpl;
@@ -198,7 +198,7 @@ inline int main(int argc, char** argv, int first, bool diff) {
                 if (write(in, buf, usize(got)) != got) break;
         }
         unsigned timeout = 10;
-        if (const char* t = std::getenv("FTLC_DIFF_TIMEOUT"); t && std::atoi(t) > 0)
+        if (const char* t = std::getenv("FORKED_SUPER_FAST_COMP_DIFF_TIMEOUT"); t && std::atoi(t) > 0)
             timeout = u32(std::atoi(t));
         struct Res {
             String out, err;
@@ -235,7 +235,7 @@ inline int main(int argc, char** argv, int first, bool diff) {
         auto timed_out = [](int ws) { return ws >= 0 && WIFSIGNALED(ws) && WTERMSIG(ws) == SIGALRM; };
         if (timed_out(a.status) || timed_out(b.status)) {
             Ftl::diag_driver_message(true, "diff-opt: timed out after " + std::to_string(timeout)
-                                               + " s (FTLC_DIFF_TIMEOUT): not compared");
+                                               + " s (FORKED_SUPER_FAST_COMP_DIFF_TIMEOUT): not compared");
             return 2;
         }
         if (report.empty()) {
@@ -316,7 +316,7 @@ inline int main(int argc, char** argv, int first, bool diff) {
         }
     }
     char tmpl[4096];
-    std::snprintf(tmpl, sizeof tmpl, "%s/ftlc-run-XXXXXX", temp_root().c_str());
+    std::snprintf(tmpl, sizeof tmpl, "%s/forked-super-fast-comp-run-XXXXXX", temp_root().c_str());
     if (int e = mkdtemp(tmpl) ? 0 : errno)
         fatal("cannot create a temporary directory in '{}': {}", temp_root(), std::strerror(e));
     String dir = tmpl, exe = dir + "/a.out";

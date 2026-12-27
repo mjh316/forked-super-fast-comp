@@ -10,7 +10,7 @@
 #include <sys/uio.h>
 #include <unistd.h>
 int main(int argc, char** argv) {
-    char path[] = "/tmp/ftlc-train-mapXXXXXX";
+    char path[] = "/tmp/forked-super-fast-comp-train-mapXXXXXX";
     int fd = mkstemp(path);
     if (fd < 0) return 1;
     const char* parts[2] = {"hello ", "mapped world\n"};

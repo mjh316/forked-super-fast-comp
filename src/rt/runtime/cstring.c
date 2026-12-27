@@ -1365,9 +1365,9 @@ __attribute__((noinline, noreturn, cold)) static void __ftl_co_bad(const char* w
   __builtin_syscall(__FTL_NR_exit_group, 134);
   __builtin_unreachable();
 }
-void __ftl_co_suspend_point(void* p) { __ftl_co_bad("ftlc runtime: coroutine suspend point outside its coroutine\n", 60); }
+void __ftl_co_suspend_point(void* p) { __ftl_co_bad("forked-super-fast-comp runtime: coroutine suspend point outside its coroutine\n", 78); }
 unsigned long __ftl_co_frame_size(unsigned long base) {
-  __ftl_co_bad("ftlc runtime: coroutine frame size not computed\n", 48);
+  __ftl_co_bad("forked-super-fast-comp runtime: coroutine frame size not computed\n", 66);
 }
 void* __ftl_co_alloc(long size) {
   void* p = malloc((unsigned long)size);

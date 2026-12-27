@@ -6,7 +6,7 @@
 #include <iostream>
 namespace fs = std::filesystem;
 int main() {
-    fs::path dir = fs::temp_directory_path() / "ftlc-train-fs";
+    fs::path dir = fs::temp_directory_path() / "forked-super-fast-comp-train-fs";
     fs::create_directories(dir / "sub");
     std::ofstream(dir / "sub" / "a.txt") << "hello";
     size_t n = 0;
