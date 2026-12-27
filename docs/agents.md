@@ -47,4 +47,4 @@ forked-super-fast-comp's own library additions: [library.md](library.md).
 ## Reporting a bug
 
 https://github.com/mjh316/forked-super-fast-comp/issues: `forked-super-fast-comp --version`, the command, and the
-smallest source that shows it. More: https://github.com/mjh316/forked-super-fast-comp/agents
+smallest source that shows it.

@@ -2,11 +2,7 @@
 
 ## Install
 
-```sh
-curl -fsSL https://ftlc.sh | bash
-```
-
-If the script prints an `export PATH=...` line, add it to `~/.bashrc` or `~/.zshrc`.
+[Download a release, or build from source](install.md), and put the compiler on your `PATH`.
 
 ## First compile
 

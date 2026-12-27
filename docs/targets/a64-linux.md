@@ -2,8 +2,7 @@
 
 Experimental: a cross compiler, and a compiler that runs on arm64 Linux itself.
 
-- Install the arm64 `forked-super-fast-comp`: `curl -fsSL https://ftlc.sh | bash`; `forked-super-fast-comp upgrade`
-  works too.
+- [Install](../install.md) the arm64 `forked-super-fast-comp`; `forked-super-fast-comp upgrade` works too.
 - Output: a static ELF executable.
 - The arm64 `forked-super-fast-comp` needs ARMv8.1 (LSE atomics): on Cortex-A53, A57 or A72 class chips such as the
   Raspberry Pi 3 and 4 it says so and exits 1. A program it builds runs there until it executes an atomic operation
