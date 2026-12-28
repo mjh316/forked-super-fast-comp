@@ -900,10 +900,6 @@ template <class... T, class... U> requires(sizeof...(T) == sizeof...(U) && !is_s
 bool operator<(const tuple<T...>& a, const tuple<U...>& b) { return __ftl_tup_lt<0>(a, b); }
 template <class... T, class... U> requires(sizeof...(T) == sizeof...(U) && !is_same_v<tuple<T...>, tuple<U...>>)
 bool operator>(const tuple<T...>& a, const tuple<U...>& b) { return __ftl_tup_lt<0>(b, a); }
-template <class... T, class... U> requires(sizeof...(T) == sizeof...(U) && !is_same_v<tuple<T...>, tuple<U...>>)
-bool operator<=(const tuple<T...>& a, const tuple<U...>& b) { return !__ftl_tup_lt<0>(b, a); }
-template <class... T, class... U> requires(sizeof...(T) == sizeof...(U) && !is_same_v<tuple<T...>, tuple<U...>>)
-bool operator>=(const tuple<T...>& a, const tuple<U...>& b) { return !__ftl_tup_lt<0>(a, b); }
 template <class R, unsigned long I, class A, class B> R __ftl_tup_cmp(const A& a, const B& b) {
   if constexpr (I == __ftl_tuple_size<A>) return R(strong_ordering::equal);
   else if (R c = __ftl_tup3w(__builtin_ftl_field<I>(a), __builtin_ftl_field<I>(b)); c != 0) return c;
@@ -924,23 +920,23 @@ template <class X, unsigned long N> constexpr bool __ftl_pair_or_array<array<X, 
   template <class... T, class U> requires(__ftl_pair_or_array<U> && __ftl_tuple_size<U> == sizeof...(T))          \
   bool operator<(const X& x, const Y& y) { return __ftl_tup_lt<0>(x, y); }                                          \
   template <class... T, class U> requires(__ftl_pair_or_array<U> && __ftl_tuple_size<U> == sizeof...(T))          \
-  bool operator>(const X& x, const Y& y) { return __ftl_tup_lt<0>(y, x); }                                          \
-  template <class... T, class U> requires(__ftl_pair_or_array<U> && __ftl_tuple_size<U> == sizeof...(T))          \
-  bool operator<=(const X& x, const Y& y) { return !__ftl_tup_lt<0>(y, x); }                                        \
-  template <class... T, class U> requires(__ftl_pair_or_array<U> && __ftl_tuple_size<U> == sizeof...(T))          \
-  bool operator>=(const X& x, const Y& y) { return !__ftl_tup_lt<0>(x, y); }
+  bool operator>(const X& x, const Y& y) { return __ftl_tup_lt<0>(y, x); }
 __FTL_TL_CMP(tuple<T...>, U)
 __FTL_TL_CMP(U, tuple<T...>)
 #undef __FTL_TL_CMP
 template <class A, class B, unsigned long... I> constexpr int __ftl_tl_cat(index_sequence<I...>) {
   return __ftl_cmp_max<decltype(__ftl_tup3w(__builtin_ftl_field<I>(declval<const A&>()), __builtin_ftl_field<I>(declval<const B&>())))...>();
 }
-template <class... T, class U> requires(__ftl_pair_or_array<U> && __ftl_tuple_size<U> == sizeof...(T))
-auto operator<=>(const tuple<T...>& x, const U& y) {
-  constexpr int k = __ftl_tl_cat<tuple<T...>, U>(make_index_sequence<sizeof...(T)>{});
+template <class A, class B> auto __ftl_tl_cmp3(const A& x, const B& y) {
+  constexpr int k = __ftl_tl_cat<A, B>(make_index_sequence<__ftl_tuple_size<A>>{});
   using R = conditional_t<k == 0, strong_ordering, conditional_t<k == 1, weak_ordering, partial_ordering>>;
   return __ftl_tup_cmp<R, 0>(x, y);
 }
+template <class... T, class U> requires(__ftl_pair_or_array<U> && __ftl_tuple_size<U> == sizeof...(T))
+auto operator<=>(const tuple<T...>& x, const U& y) { return __ftl_tl_cmp3(x, y); }
+// Both orders are written out: x <= y of library types becomes !(y < x) before a reversed <=> is tried.
+template <class... T, class U> requires(__ftl_pair_or_array<U> && __ftl_tuple_size<U> == sizeof...(T))
+auto operator<=>(const U& x, const tuple<T...>& y) { return __ftl_tl_cmp3(x, y); }
 template <class... Ts> tuple<typename __ftl_mkp<decay_t<Ts>>::type...> make_tuple(Ts&&... __x) {
   return tuple<typename __ftl_mkp<decay_t<Ts>>::type...>(static_cast<Ts&&>(__x)...);
 }
